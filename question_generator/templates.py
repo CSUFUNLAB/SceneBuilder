@@ -220,7 +220,7 @@ def _load_templates(
 ) -> tuple[QuestionTemplate, ...]:
     templates: list[QuestionTemplate] = []
     seen_ids: set[str] = set()
-    base_fields = {"id", "question", "answer"}
+    base_fields = {"id", "question", "form", "answer"}
     if category == "optimization":
         base_fields.add("strategy")
 
@@ -254,6 +254,16 @@ def _load_templates(
         )
         if not placeholders:
             raise ValueError(f"{location}.question needs at least one placeholder")
+        raw_forms = _list(item.get("form"), f"{location}.form")
+        if not 1 <= len(raw_forms) <= 5 or any(
+            not isinstance(form, str) or not form.strip() for form in raw_forms
+        ):
+            raise ValueError(f"{location}.form requires 1 to 5 non-empty question forms")
+        forms = tuple(form.strip() for form in raw_forms)
+        if len(set(forms)) != len(forms):
+            raise ValueError(f"{location}.form must contain unique question forms")
+        if any(set(_PLACEHOLDER_PATTERN.findall(form)) != set(placeholders) for form in forms):
+            raise ValueError(f"{location}.form must use the same placeholders as question")
         answer_type, answer_values = _load_answer(
             item.get("answer"),
             f"{location}.answer",
@@ -267,6 +277,7 @@ def _load_templates(
                 answer_type=answer_type,
                 answer_values=answer_values,
                 placeholders=placeholders,
+                forms=forms,
                 strategy=strategy,
             )
         )

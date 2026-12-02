@@ -712,13 +712,9 @@ NetworkSceneHelper::WriteResults() const
         {
             state = "failed";
         }
-        else if (stats.lostPackets > 0)
-        {
-            state = "lossy";
-        }
         else
         {
-            state = congested ? "congested" : "normal";
+            state = (stats.lostPackets > 0 || congested) ? "congested" : "normal";
         }
         output << "{\"entity_type\":\"data_flow\",\"entity_id\":" << JsonString(flow.id)
                << ",\"properties\":{\"demand_mbps\":" << flow.nominalDemandMbps

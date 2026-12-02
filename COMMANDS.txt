@@ -7,7 +7,9 @@ python main.py init -p ./ns-allinone-3.48.tar.bz2
 # 已解压到 ns-3/：直接配置并编译
 python main.py init
 
-# 生成各网络的原始场景，分别位于 generated/Abilene/ 和 generated/Geant2012/
+# 按 configs/scenes/ 下全部 YAML 配置生成原始场景
+python main.py scenes
+# 只生成指定配置时，使用以下对应命令
 python main.py scenes -c configs/scenes/Abilene.yaml
 python main.py scenes -c configs/scenes/Geant.yaml
 

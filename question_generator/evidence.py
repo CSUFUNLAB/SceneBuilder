@@ -109,7 +109,7 @@ def infer_flow_state(scene: SceneData, flow: EntityRecord) -> str | None:
     if rx_packets <= 0:
         return "failed"
     if lost_packets > 0:
-        return "lossy"
+        return "congested"
 
     path = _complete_flow_path(scene, flow)
     if path is None:

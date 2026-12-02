@@ -33,6 +33,7 @@ class QuestionTemplate:
     answer_type: str
     answer_values: tuple[str, ...]
     placeholders: tuple[str, ...]
+    forms: tuple[str, ...]
     strategy: str | None = None
 
     @property

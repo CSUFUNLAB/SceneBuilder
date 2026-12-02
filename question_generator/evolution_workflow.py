@@ -80,7 +80,7 @@ _QUESTION_RULES = {
 _ENTITY_STATE_VALUES = {
     "channel": ("normal", "saturated"),
     "interface": ("normal", "saturated"),
-    "data_flow": ("normal", "congested", "lossy", "failed"),
+    "data_flow": ("normal", "congested", "failed"),
 }
 
 
@@ -428,6 +428,8 @@ def generate_evolution_questions(
                     dict[str, Any] | None,
                 ]
             ] = []
+            remaining_related_candidates = []
+            remaining_other_candidates = []
             for plan in shuffled_plans:
                 try:
                     before = original_scene_cache.get(plan.original_scene_file)
@@ -474,14 +476,33 @@ def generate_evolution_questions(
                 available = preferred or fallback
                 if not available:
                     continue
-                replacements, related, answer_label, evidence = rng.choice(
-                    available
+                replacements, related, answer_label, evidence = available.pop(
+                    rng.randrange(len(available))
                 )
                 selected_candidates.append(
                     (plan, replacements, related, answer_label, evidence)
                 )
                 if len(selected_candidates) == requested:
                     break
+                remaining_related_candidates.extend(
+                    (plan, *candidate) for candidate in related_candidates
+                )
+                remaining_other_candidates.extend(
+                    (plan, *candidate) for candidate in other_candidates
+                )
+
+            # Cover different scenes first, then fill the quota with other
+            # targets from those scenes. Pop each candidate to avoid duplicates.
+            while len(selected_candidates) < requested and (
+                remaining_related_candidates or remaining_other_candidates
+            ):
+                if rng.random() < related_probability:
+                    remaining_pool = remaining_related_candidates or remaining_other_candidates
+                else:
+                    remaining_pool = remaining_other_candidates or remaining_related_candidates
+                selected_candidates.append(
+                    remaining_pool.pop(rng.randrange(len(remaining_pool)))
+                )
 
             for (
                 plan,

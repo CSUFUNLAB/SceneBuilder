@@ -26,7 +26,6 @@ from typing import Iterable, Sequence
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_NS3_ROOT = PROJECT_ROOT / "ns-3"
 DEFAULT_SCALE = 5.0
-DEFAULT_SCENE_CONFIG = PROJECT_ROOT / "configs" / "scenes" / "Abilene.yaml"
 DEFAULT_QUESTION_CONFIG = PROJECT_ROOT / "configs" / "question_generator.yaml"
 DEFAULT_DATASET_SPLIT_CONFIG = (
     PROJECT_ROOT / "configs" / "dataset_split.yaml"
@@ -175,7 +174,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     scenes_parser = subparsers.add_parser("scenes", help="Generate network scenes")
-    scenes_parser.add_argument("-c", "--config", dest="scene_config", required=True)
+    scenes_parser.add_argument(
+        "-c",
+        "--config",
+        dest="scene_config",
+        help="Generate only this scene config; omitted: use all YAML configs in configs/scenes/.",
+    )
 
     twin_parser = subparsers.add_parser(
         "twin",
@@ -1840,10 +1844,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "scenes":
-            scene_dirs = generate_scenes(args.scene_config)
-            print(f"Generated {len(scene_dirs)} scene(s)")
-            for scene_dir in scene_dirs:
-                print(scene_dir)
+            if args.scene_config is not None:
+                scene_configs = [Path(args.scene_config)]
+            else:
+                config_root = PROJECT_ROOT / "configs" / "scenes"
+                scene_configs = sorted(
+                    path
+                    for path in config_root.glob("*")
+                    if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
+                )
+                if not scene_configs:
+                    raise ValueError(f"No scene YAML configs found under: {config_root}")
+            print(f"Scene configs: {len(scene_configs)}", flush=True)
+            for index, scene_config in enumerate(scene_configs, start=1):
+                print(f"[{index}/{len(scene_configs)}] Scene config: {scene_config}", flush=True)
+                scene_dirs = generate_scenes(scene_config)
+                print(f"Generated {len(scene_dirs)} scene(s)")
+                for scene_dir in scene_dirs:
+                    print(scene_dir)
             return 0
 
         if args.command == "split":

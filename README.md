@@ -14,8 +14,8 @@ cd /home/lb/STN/SceneBuilder
 # 0. 首次克隆后解压并初始化 ns-3（已解压到 ns-3/ 时直接运行 python main.py init）
 python main.py init -p ./ns-allinone-3.48.tar.bz2
 
-# 1. 生成原始场景输入
-python main.py scenes -c configs/scenes/Abilene.yaml
+# 1. 按全部场景配置生成原始场景输入
+python main.py scenes
 
 # 2. 生成原始 Twin
 python main.py twin -t origin
@@ -39,7 +39,8 @@ python main.py questions -t optimization -c configs/question_generator.yaml
 python main.py split -c configs/dataset_split.yaml
 ```
 
-上例生成 Abilene 场景，内容位于 `generated/Abilene/`。`twin` 和 `questions` 不传 `--scene-root` 时会
+上例依次使用 `configs/scenes/` 下全部 YAML 配置生成场景，当前分别位于
+`generated/Abilene/` 和 `generated/Geant2012/`。`twin` 和 `questions` 不传 `--scene-root` 时会
 处理 `generated/` 下全部已有网络。只处理 Geant2012 时：
 
 ```bash
@@ -101,8 +102,14 @@ python main.py init
 ### 1. 生成场景
 
 ```bash
+# 全部场景配置
+python main.py scenes
+# 只使用指定配置
 python main.py scenes -c configs/scenes/Abilene.yaml
 ```
+
+省略 `-c/--config` 时，按文件名顺序执行 `configs/scenes/` 下全部 `.yaml`、`.yml`
+配置；显式指定 `-c` 时只生成该配置。每个配置仍使用自身的场景数量、随机种子和输出目录。
 
 `output_root` 是生成内容的公共根目录，下一层使用拓扑文件名（不含扩展名）。
 默认配置的场景原始输入位于：
@@ -694,9 +701,9 @@ generated/
 全部分析候选以及执行证据校验的演化、优化候选在证据缺失、相互矛盾或不能支持唯一答案时
 直接跳过，不生成 `unknown` 答案来补足数量。存在真值标签不等同于观测证据充足。
 
-数据流状态为 `normal`（正常）、`congested`（拥塞）、`lossy`（丢包）、`failed`（断连）。
+数据流状态为 `normal`（正常）、`congested`（拥塞）、`failed`（断连）。
 有发送但没有任何接收时为 `failed`，它描述端到端交付，不等同于硬件故障；有接收且本流
-记录到丢包时为 `lossy`。有接收且未记录丢包时，检查目标流路径上同方向发送接口的当前
+记录到丢包时归为 `congested`。有接收且未记录丢包时，检查目标流路径上同方向发送接口的当前
 队列：任一队列占用达到容量的 95% 时为 `congested`，否则为 `normal`。
 不再用吞吐量是否达到需求的 95% 判断流状态，低速流的整包发送误差不会据此标为拥塞。
 未发送或没有流统计时不输出状态标签，问题生成器也不把沉默当成断连。
@@ -780,12 +787,15 @@ topology:
 问题生成阶段不会把模板复制到 `generated/`。运行 `split` 时，三类 `template_file` 才会
 分别复制为 `STN_tasks/question_template/analysis.yaml`、`evolution.yaml` 和
 `optimization.yaml`，供训练集和测试集共用。三类模板统一使用列表声明答案空间：
-标签答案写为 `answer: [normal, congested, lossy, failed]`；实体答案写为
+标签答案写为 `answer: [normal, congested, failed]`；实体答案写为
 `answer: [node_id]`、`answer: [channel_id]` 或 `answer: [entity_id]`，表示返回相应类型的具体 ID。
 模板和生成数据都不接受不确定答案标签；无法确定唯一答案的样本不会写入问题列表。
 
 模板文件是 `schema_version: 1` 的 YAML。三类任务的 `templates` 每项包含唯一的
-`id`、问题文本 `question` 和非空列表 `answer`；优化任务额外包含 `strategy`，其答案 ID 类型
+`id`、问题文本 `question`、等义问法列表 `form` 和非空列表 `answer`。`form` 包含原问法，
+每题 1 至 5 条、占位符与 `question` 一致，只改写题意，不添加解题步骤；具体问题仍由 `question` 生成。
+Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需单独初始化知识库。
+优化任务额外包含 `strategy`，其答案 ID 类型
 必须与策略一致。三类模板 ID 分别使用 `TA`、`TE`、
 `TO` 前缀，后接四位数字。演化模板重新编号为 `TE0001` 至 `TE0016`，问题生成器根据
 模板 ID 选择对应生成规则。
@@ -803,8 +813,10 @@ topology:
 
 状态题回答变化前后状态的转换，使用 `A_to_B`；状态相同时统一回答 `unchanged`，
 沿用分析题按答案标签均分配额。接口和信道只比较 `normal/saturated`，排除硬件故障类变化。
-数据流比较 `normal/congested/lossy/failed`，包含变为断连以及有实际前后证据的恢复变化；
-共 12 个有向变化和 `unchanged`。模板的 `answer` 保留答案空间，流状态题面不罗列全部选项。
+同一模板、同一标签优先从不同场景出题；数量不足时，允许从同一场景的其他有效目标补足，
+同一场景、模板和目标组合不重复出题。
+数据流比较 `normal/congested/failed`，包含变为断连以及有实际前后证据的恢复变化；
+共 6 个有向变化和 `unchanged`。模板的 `answer` 保留答案空间，流状态题面不罗列全部选项。
 事件实体和目标在原始 Twin 中需要有状态证据；目标在演化后 Twin 中的状态也必须能由
 可观测属性推导且与标签一致。状态题可查询事件实体自身，也可查询其他对象。
 吞吐量题比较同一目标流在变化前后的吞吐量，答案为 `increase/unchanged/decrease`。
