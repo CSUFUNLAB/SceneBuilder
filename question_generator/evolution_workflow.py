@@ -15,7 +15,7 @@ import time
 from typing import Any, Callable
 
 from .config import CategoryConfig, QuestionGeneratorConfig, load_config
-from .evidence import SATURATION_THRESHOLD, _complete_flow_path, infer_entity_state
+from .evidence import SATURATION_THRESHOLD, _complete_flow_path, channel_directional_throughputs, infer_entity_state
 from .models import (
     EvolutionEventType,
     GeneratedQuestion,
@@ -40,6 +40,7 @@ INPUT_DIR_NAME = "input"
 THROUGHPUT_UNCHANGED_RELATIVE_TOLERANCE = 0.03
 NEAR_SATURATION_RATIO = 0.80
 FAULT_PREFERENCES = ("normal_to_saturated", "normal_to_congested")
+CHANNEL_RELIEF = "saturated_to_normal"
 SCENE_NAME_PATTERN = re.compile(
     r"^(?P<prefix>.+)_id(?P<scene_id>[0-9]+)_(?P<suffix>.+)$"
 )
@@ -198,6 +199,15 @@ def prepare_evolution_scenes(
         f"skipped={len(metadata_files) - len(source_directories)}"
     )
     eligible_sources: list[EvolutionSourceScene] = []
+    options = _evolution_options(category)
+    scenes_per_event = int(options["scenes_per_event"])
+    saturated_count = round(scenes_per_event * float(options["load_change_saturated_flow_ratio"]))
+    relief_count = 0
+    for template in template_bundle.templates:
+        if template.template_id == "TE0015":
+            quotas = dict(_target_counts(template, category.questions_per_template))
+            relief_count = min(saturated_count, quotas.get(CHANNEL_RELIEF, 0))
+    relief_candidates: list[tuple[int, float, EvolutionSourceScene, dict[str, Any]]] = []
     fault_pools = {
         spec.entity_type: {preference: {} for preference in FAULT_PREFERENCES}
         for spec in template_bundle.event_types if spec.entity_type in {"node", "channel"}
@@ -214,6 +224,10 @@ def prepare_evolution_scenes(
         if source.has_physical_faults:
             continue
         eligible_sources.append(source)
+        if relief_count and source.saturated_flow_ids:
+            events = _channel_relief_events(twin, source, options["load_change_multiplier_range"])
+            for rank, (share, event) in enumerate(events):
+                relief_candidates.append((rank, share, source, event))
         for entity_type, pools in fault_pools.items():
             rows = source.nodes if entity_type == "node" else source.channels
             normal_ids = {row[f"{entity_type}_id"] for row in rows if row.get("state", "normal") == "normal"}
@@ -232,8 +246,6 @@ def prepare_evolution_scenes(
     evolution_scenes_root.mkdir(parents=True, exist_ok=True)
 
     rng = random.Random(config.seed)
-    options = _evolution_options(category)
-    scenes_per_event = int(options["scenes_per_event"])
     plans: list[EvolutionPlan] = []
     report(
         f"Preparing derived inputs: {len(template_bundle.event_types)} change types "
@@ -250,22 +262,25 @@ def prepare_evolution_scenes(
         for preference, pool in pools.items():
             report(f"{event_type} {preference}: {len(pool)} candidate origin/location pairs")
         flow_classes: list[str | None] = [None] * scenes_per_event
+        targeted_loads = []
         if (
             spec.entity_type == "data_flow"
             and spec.change == "load_change"
         ):
-            saturated_count = round(
-                scenes_per_event
-                * float(options["load_change_saturated_flow_ratio"])
-            )
+            rng.shuffle(relief_candidates)
+            # Try each origin's strongest contributor before its other candidates.
+            relief_candidates.sort(key=lambda candidate: (candidate[0], -candidate[1]))
+            targeted_loads = relief_candidates[:relief_count]
+            report(f"Preparing {len(targeted_loads)}/{relief_count} targeted {CHANNEL_RELIEF} load changes")
             flow_classes = [
-                *("saturated" for _ in range(saturated_count)),
+                *("saturated" for _ in range(saturated_count - len(targeted_loads))),
                 *(
                     "normal"
                     for _ in range(scenes_per_event - saturated_count)
                 ),
             ]
             rng.shuffle(flow_classes)
+            flow_classes = [CHANNEL_RELIEF] * len(targeted_loads) + flow_classes
         for flow_class in flow_classes:
             report(
                 f"Preparing {event_type}: {len(plans) - event_plan_start}/{scenes_per_event} "
@@ -274,7 +289,10 @@ def prepare_evolution_scenes(
                 force=False,
             )
             available = [preference for preference, pool in pools.items() if pool]
-            if available:
+            if flow_class == CHANNEL_RELIEF:
+                _, _, source, event = targeted_loads.pop()
+                selected = source, event
+            elif available:
                 preference = rng.choice(available)
                 pool = pools[preference]
                 location = min(pool, key=lambda pair: len(used_changes[pair[0]]))
@@ -644,6 +662,61 @@ def _evolution_options(category: CategoryConfig) -> dict[str, object]:
     ):
         raise ValueError("evolution options.scenes_per_event must be a positive integer")
     return options
+
+
+def _channel_relief_events(
+    scene: SceneData, source: EvolutionSourceScene, multiplier_range: tuple[float, float],
+) -> list[tuple[float, dict[str, Any]]]:
+    lower, upper = multiplier_range
+    if lower >= 1:
+        return []
+    demands = {row["flow_id"]: float(row["demand_mbps"]) for row in source.traffic}
+    candidates = {}
+    for channel in scene.entities("channel"):
+        if channel.label != "saturated" or infer_entity_state(scene, channel) != "saturated":
+            continue
+        rates = channel_directional_throughputs(scene, channel)
+        capacity = float(channel.properties["original_capacity_mbps"])
+        threshold = capacity * SATURATION_THRESHOLD
+        if rates is None or min(rates) >= threshold:
+            continue
+        direction = scene.channel_endpoint_nodes(channel)
+        if rates[1] > rates[0]:
+            direction = direction[::-1]
+        contributions = {}
+        for carried in channel.relations["carries"]:
+            flow_id = carried["data_flow_id"]
+            flow = scene.entity("data_flow", flow_id)
+            if flow is not None and scene.flow_direction_on_channel(flow, channel) == direction:
+                contributions[flow_id] = float(carried["bandwidth_mbps"])
+        # Other flows can take freed bandwidth up to their offered demand.
+        offered_load = sum(max(demands.get(fid, 0.0), rate) for fid, rate in contributions.items())
+        excess = max(rates) - threshold
+        for flow_id, bandwidth in contributions.items():
+            demand = demands.get(flow_id, 0.0)
+            if demand <= 0 or bandwidth <= excess:
+                continue
+            before_state = _evidence_backed_entity_state(scene, "data_flow", flow_id)
+            if before_state is None:
+                continue
+            offered = max(demand, bandwidth)
+            ceiling = (threshold - (offered_load - offered)) / offered
+            if lower >= ceiling:
+                continue
+            multiplier = (lower + min(upper, ceiling)) / 2
+            new_demand = round(demand * multiplier, 6)
+            if new_demand >= demand or new_demand >= demand * ceiling:
+                continue
+            key = (flow_id, new_demand)
+            share = bandwidth / capacity
+            if key not in candidates or share > candidates[key][0]:
+                candidates[key] = share, {
+                    "entity_type": "data_flow", "entity_id": flow_id, "input_entity_id": flow_id,
+                    "before_state": before_state, "multiplier": multiplier, "after_demand_mbps": new_demand,
+                    "source_flow_class": "saturated", "sampling_preference": CHANNEL_RELIEF,
+                    "preferred_channel_id": channel.entity_id,
+                }
+    return sorted(candidates.values(), key=lambda item: item[0], reverse=True)
 
 
 def _fault_event(entity_type: str, entity_id: str, preference: str | None = None) -> dict[str, Any]:

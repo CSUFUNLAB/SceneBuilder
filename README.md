@@ -205,12 +205,13 @@ ns-3 仿真。`--threads` 控制后续仿真的并发进程数，`-s` 是仿真�
 当两种倾向的候选都用完时，剩余配额用于普通随机故障。定向事件的 `sampling_preference` 记录抽到的倾向，
 普通故障的该字段为 `null`，`used_preference` 为 `false`。`questions -t evolution` 根据已完成的 origin/evo 场景对的实际观测出题，标签候选不足时保留缺额。
 
-负载变化事件按原始 Twin 状态分层抽样。默认
-`load_change_saturated_flow_ratio: 0.5`：一半事件随机选择路径经过饱和信道或接口
-的流，另一半随机选择状态为 normal 且路径没有饱和信道/接口的流。所选分类会写入事件元数据的 `source_flow_class`。新的需求
-值等于原需求乘以 `load_change_multiplier_range` 中随机采样的倍率，默认范围为 `[0.0, 3.0]`；
-问题直接写“需求变为 X Mbps”，显示计算后的具体值，不区分增大或减小，也不显示倍率；
-需求取到与原值相同的数值时跳过该候选。
+负载变化事件按原始 Twin 状态分层抽样。默认 `load_change_saturated_flow_ratio: 0.5`，
+一半事件选取路径经过饱和信道或接口的流，另一半选取状态正常且路径上没有饱和信道或接口的流。
+饱和路径组为 TE0015 的 `saturated_to_normal` 保留与该标签题数相同的定向名额，当前为 7 个。
+在有观测证据的饱和信道上，优先选取繁忙方向实际带宽占比大的流。根据同方向其他流的需求和实测带宽，
+在配置的倍率范围内降低所选流的需求，使预计负载低于容量的 95%。定向事件以 `sampling_preference` 和 `preferred_channel_id` 记录倾向及目标信道。
+剩余名额（含定向候选不足的名额）在各自分组内随机选流，并从 `load_change_multiplier_range` 随机取倍率，默认范围为 `[0.0, 3.0]`。
+`source_flow_class` 记录分组。问题给出变更后的具体 Mbps 值，答案由前后两个 Twin 的实测结果确定。
 
 生成优化场景 Twin：
 
