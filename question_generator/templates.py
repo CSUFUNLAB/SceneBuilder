@@ -220,7 +220,7 @@ def _load_templates(
 ) -> tuple[QuestionTemplate, ...]:
     templates: list[QuestionTemplate] = []
     seen_ids: set[str] = set()
-    base_fields = {"id", "question", "form", "answer"}
+    base_fields = {"id", "form", "answer"}
     if category == "optimization":
         base_fields.add("strategy")
 
@@ -243,17 +243,11 @@ def _load_templates(
                 f"{location}.id must use "
                 f"{_TEMPLATE_ID_PREFIXES[category]} followed by four digits"
             )
-        question = _text(item.get("question"), f"{location}.question")
         strategy = (
             _identifier(item.get("strategy"), f"{location}.strategy")
             if category == "optimization"
             else None
         )
-        placeholders = tuple(
-            dict.fromkeys(_PLACEHOLDER_PATTERN.findall(question))
-        )
-        if not placeholders:
-            raise ValueError(f"{location}.question needs at least one placeholder")
         raw_forms = _list(item.get("form"), f"{location}.form")
         if not 1 <= len(raw_forms) <= 5 or any(
             not isinstance(form, str) or not form.strip() for form in raw_forms
@@ -262,8 +256,12 @@ def _load_templates(
         forms = tuple(form.strip() for form in raw_forms)
         if len(set(forms)) != len(forms):
             raise ValueError(f"{location}.form must contain unique question forms")
-        if any(set(_PLACEHOLDER_PATTERN.findall(form)) != set(placeholders) for form in forms):
-            raise ValueError(f"{location}.form must use the same placeholders as question")
+        placeholders = tuple(dict.fromkeys(_PLACEHOLDER_PATTERN.findall(forms[0])))
+        if not placeholders:
+            raise ValueError(f"{location}.form[0] needs at least one placeholder")
+        expected = set(placeholders)
+        if any(set(_PLACEHOLDER_PATTERN.findall(form)) != expected for form in forms[1:]):
+            raise ValueError(f"{location}.form entries must use the same placeholders as form[0]")
         answer_type, answer_values = _load_answer(
             item.get("answer"),
             f"{location}.answer",
@@ -273,11 +271,10 @@ def _load_templates(
             QuestionTemplate(
                 template_id=template_id,
                 category=category,
-                question=question,
+                forms=forms,
                 answer_type=answer_type,
                 answer_values=answer_values,
                 placeholders=placeholders,
-                forms=forms,
                 strategy=strategy,
             )
         )

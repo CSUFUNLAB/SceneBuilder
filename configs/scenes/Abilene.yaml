@@ -103,7 +103,7 @@ routing:
   weight_range: [1.0, 10.0]
 
 traffic_matrix:
-  flow_count_range: [0.5, 3]
+  flow_count_range: [1.5, 4]
   max_flow_count: 1000
   mode_probabilities:
     uniform: 0.25

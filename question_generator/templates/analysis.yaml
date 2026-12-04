@@ -3,7 +3,6 @@ question_type: analysis
 
 templates:
   - id: TA0001
-    question: "What is the current state of node $node_id$: normal, interface_fault, or node_down?"
     form:
       - "What is the current state of node $node_id$: normal, interface_fault, or node_down?"
       - "Does node $node_id$ currently have state normal, interface_fault, or node_down?"
@@ -11,7 +10,6 @@ templates:
     answer: [normal, interface_fault, node_down]
 
   - id: TA0002
-    question: "What is the current state of channel $channel_id$: normal, disabled, degraded, or saturated?"
     form:
       - "What is the current state of channel $channel_id$: normal, disabled, degraded, or saturated?"
       - "Is channel $channel_id$ currently normal, disabled, degraded, or saturated?"
@@ -19,7 +17,6 @@ templates:
     answer: [normal, disabled, degraded, saturated]
 
   - id: TA0003
-    question: "What is the current state of interface $interface_id$: normal, disabled, or saturated?"
     form:
       - "What is the current state of interface $interface_id$: normal, disabled, or saturated?"
       - "Is interface $interface_id$ currently normal, disabled, or saturated?"
@@ -27,7 +24,6 @@ templates:
     answer: [normal, disabled, saturated]
 
   - id: TA0004
-    question: "What is the current state of data flow $data_flow_id$: normal, congested, or failed?"
     form:
       - "What is the current state of data flow $data_flow_id$: normal, congested, or failed?"
       - "Is data flow $data_flow_id$ currently normal, congested, or failed?"
@@ -35,7 +31,6 @@ templates:
     answer: [normal, congested, failed]
 
   - id: TA0005
-    question: "What is limiting data flow $data_flow_id$: insufficient channel capacity or traffic congestion?"
     form:
       - "What is limiting data flow $data_flow_id$: insufficient channel capacity or traffic congestion?"
       - "Is data flow $data_flow_id$ limited by insufficient channel capacity or by traffic congestion?"
@@ -43,7 +38,6 @@ templates:
     answer: [insufficient_channel_capacity, traffic_congestion]
 
   - id: TA0006
-    question: "Which congestion pattern applies to data flow $data_flow_id$: a single bottleneck channel or multiple saturated channels?"
     form:
       - "Which congestion pattern applies to data flow $data_flow_id$: a single bottleneck channel or multiple saturated channels?"
       - "Does data flow $data_flow_id$ experience a single bottleneck channel or multiple saturated channels?"
@@ -51,7 +45,6 @@ templates:
     answer: [single_channel_bottleneck, multi_channel_saturation]
 
   - id: TA0007
-    question: "What traffic pattern is saturating channel $channel_id$: one large data flow or an aggregation of multiple data flows?"
     form:
       - "What traffic pattern is saturating channel $channel_id$: one large data flow or an aggregation of multiple data flows?"
       - "Is channel $channel_id$ saturated by one large data flow or by an aggregation of multiple data flows?"
@@ -59,7 +52,6 @@ templates:
     answer: [single_large_flow, multiple_flow_aggregation]
 
   - id: TA0008
-    question: "Which channel is the bottleneck for data flow $data_flow_id$?"
     form:
       - "Which channel is the bottleneck for data flow $data_flow_id$?"
       - "Identify the bottleneck channel for data flow $data_flow_id$."
@@ -67,7 +59,6 @@ templates:
     answer: [channel_id]
 
   - id: TA0009
-    question: "Which failed node, channel, or interface is responsible for data flow $data_flow_id$'s failure?"
     form:
       - "Which failed node, channel, or interface is responsible for data flow $data_flow_id$'s failure?"
       - "Identify the failed node, channel, or interface responsible for the failure of data flow $data_flow_id$."

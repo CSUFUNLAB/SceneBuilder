@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+from collections import defaultdict
+from collections.abc import Set
 from dataclasses import dataclass
 from copy import deepcopy
 import json
@@ -13,7 +15,7 @@ import time
 from typing import Any, Callable
 
 from .config import CategoryConfig, QuestionGeneratorConfig, load_config
-from .evidence import infer_entity_state
+from .evidence import SATURATION_THRESHOLD, _complete_flow_path, infer_entity_state
 from .models import (
     EvolutionEventType,
     GeneratedQuestion,
@@ -36,6 +38,8 @@ EVOLUTION_SCENES_DIR_NAME = "evo"
 SCENES_DIR_NAME = "scenes"
 INPUT_DIR_NAME = "input"
 THROUGHPUT_UNCHANGED_RELATIVE_TOLERANCE = 0.03
+NEAR_SATURATION_RATIO = 0.80
+FAULT_PREFERENCES = ("normal_to_saturated", "normal_to_congested")
 SCENE_NAME_PATTERN = re.compile(
     r"^(?P<prefix>.+)_id(?P<scene_id>[0-9]+)_(?P<suffix>.+)$"
 )
@@ -59,19 +63,12 @@ class EvolutionQuestionRule:
 
 _QUESTION_RULES = {
     "TE0001": EvolutionQuestionRule("node_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0002": EvolutionQuestionRule("node_failure", "interface", "state_prediction"),
     "TE0003": EvolutionQuestionRule("node_failure", "channel", "state_prediction"),
     "TE0004": EvolutionQuestionRule("node_failure", "data_flow", "state_prediction"),
-    "TE0005": EvolutionQuestionRule("interface_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0006": EvolutionQuestionRule("interface_failure", "interface", "state_prediction"),
-    "TE0007": EvolutionQuestionRule("interface_failure", "channel", "state_prediction"),
-    "TE0008": EvolutionQuestionRule("interface_failure", "data_flow", "state_prediction"),
     "TE0009": EvolutionQuestionRule("channel_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0010": EvolutionQuestionRule("channel_failure", "interface", "state_prediction"),
     "TE0011": EvolutionQuestionRule("channel_failure", "channel", "state_prediction"),
     "TE0012": EvolutionQuestionRule("channel_failure", "data_flow", "state_prediction"),
     "TE0013": EvolutionQuestionRule("flow_load_change", "data_flow", "numeric", "throughput_mbps"),
-    "TE0014": EvolutionQuestionRule("flow_load_change", "interface", "state_prediction"),
     "TE0015": EvolutionQuestionRule("flow_load_change", "channel", "state_prediction"),
     "TE0016": EvolutionQuestionRule("flow_load_change", "data_flow", "state_prediction"),
 }
@@ -79,31 +76,30 @@ _QUESTION_RULES = {
 
 _ENTITY_STATE_VALUES = {
     "channel": ("normal", "saturated"),
-    "interface": ("normal", "saturated"),
     "data_flow": ("normal", "congested", "failed"),
 }
 
 
-def _state_transition_answers(entity_type: str) -> tuple[str, ...]:
-    states = _ENTITY_STATE_VALUES[entity_type]
-    return tuple(
-        f"{before}_to_{after}"
-        for before in states
-        for after in states
-        if before != after
-    ) + ("unchanged",)
+def _state_transition_answers(rule: EvolutionQuestionRule) -> tuple[str, ...]:
+    if rule.target_entity_type != "data_flow":
+        return ("normal_to_saturated", "saturated_to_normal", "unchanged")
+    if rule.event_type_id == "flow_load_change":
+        return ("normal_to_congested", "congested_to_normal", "unchanged")
+    return (
+        "normal_to_congested", "normal_to_failed",
+        "congested_to_normal", "congested_to_failed", "unchanged",
+    )
 
 
 @dataclass(frozen=True)
 class EvolutionSourceScene:
     scene_dir: Path
+    twin_file: Path
     nodes: tuple[dict[str, str], ...]
     channels: tuple[dict[str, str], ...]
-    interfaces: tuple[dict[str, str], ...]
     traffic: tuple[dict[str, Any], ...]
     routing_matrix: tuple[tuple[int, ...], ...]
-    physical_faults: tuple[dict[str, str], ...]
-    public_interface_id_by_raw_id: dict[str, str]
+    has_physical_faults: bool
     saturated_flow_ids: tuple[str, ...]
     normal_flow_ids: tuple[str, ...]
 
@@ -201,7 +197,11 @@ def prepare_evolution_scenes(
         f"complete={len(source_directories)} | "
         f"skipped={len(metadata_files) - len(source_directories)}"
     )
-    sources: list[EvolutionSourceScene] = []
+    eligible_sources: list[EvolutionSourceScene] = []
+    fault_pools = {
+        spec.entity_type: {preference: {} for preference in FAULT_PREFERENCES}
+        for spec in template_bundle.event_types if spec.entity_type in {"node", "channel"}
+    }
     report(f"Loading source scenes: 0/{len(source_directories)}")
     for index, path in enumerate(source_directories, start=1):
         report(
@@ -209,13 +209,20 @@ def prepare_evolution_scenes(
             f"reading {path.name}",
             force=index == 1,
         )
-        source = _load_source_scene(
-            path,
-            original_scenes_root / f"{path.name}.jsonl",
-        )
-        sources.append(source)
-    report(f"Loaded source scenes: {len(sources)}/{len(source_directories)}")
-    if not sources:
+        twin = SceneData.from_jsonl(original_scenes_root / f"{path.name}.jsonl")
+        source = _load_source_scene(path, twin)
+        if source.has_physical_faults:
+            continue
+        eligible_sources.append(source)
+        for entity_type, pools in fault_pools.items():
+            rows = source.nodes if entity_type == "node" else source.channels
+            normal_ids = {row[f"{entity_type}_id"] for row in rows if row.get("state", "normal") == "normal"}
+            for preference, pool in pools.items():
+                locations = _preferred_fault_locations(twin, entity_type, preference) & normal_ids
+                for entity_id in sorted(locations):
+                    pool[(path, entity_id)] = source
+    report(f"Loaded {len(source_directories)} source scenes | eligible={len(eligible_sources)}")
+    if not source_directories:
         raise ValueError(
             "Evolution generation requires at least one origin scene with "
             "complete twin.jsonl and labels.jsonl outputs; run "
@@ -236,9 +243,12 @@ def prepare_evolution_scenes(
     serial = 0
     for spec in template_bundle.event_types:
         event_type = spec.event_type_id
+        used_changes: dict[Path, set[tuple[str, float | None]]] = defaultdict(set)
         event_plan_start = len(plans)
         report(f"Preparing {event_type}: 0/{scenes_per_event}")
-        used_source_scene_ids: set[str] = set()
+        pools = fault_pools.get(spec.entity_type, {})
+        for preference, pool in pools.items():
+            report(f"{event_type} {preference}: {len(pool)} candidate origin/location pairs")
         flow_classes: list[str | None] = [None] * scenes_per_event
         if (
             spec.entity_type == "data_flow"
@@ -263,29 +273,28 @@ def prepare_evolution_scenes(
                 + (f" ({flow_class})" if flow_class is not None else ""),
                 force=False,
             )
-            candidates = [
-                source
-                for source in sources
-                if source.scene_dir.name not in used_source_scene_ids
-            ]
-            rng.shuffle(candidates)
-            selected: tuple[EvolutionSourceScene, dict[str, Any]] | None = None
-            for source in candidates:
-                report(
-                    f"Preparing {event_type}: {len(plans) - event_plan_start}/{scenes_per_event} "
-                    f"| checking {source.scene_dir.name}",
-                    force=False,
-                )
-                event = _select_event(
-                    source,
-                    spec,
-                    rng,
-                    options,
-                    flow_class=flow_class,
-                )
-                if event is not None:
-                    selected = source, event
-                    break
+            available = [preference for preference, pool in pools.items() if pool]
+            if available:
+                preference = rng.choice(available)
+                pool = pools[preference]
+                location = min(pool, key=lambda pair: len(used_changes[pair[0]]))
+                source = pool[location]
+                for other_pool in pools.values():
+                    other_pool.pop(location, None)
+                selected = source, _fault_event(spec.entity_type, location[1], preference)
+            else:
+                candidates = eligible_sources.copy()
+                rng.shuffle(candidates)
+                candidates.sort(key=lambda src: len(used_changes[src.scene_dir]))
+                selected = None
+                for source in candidates:
+                    event = _select_event(
+                        source, spec, rng, options, flow_class=flow_class,
+                        used_changes=used_changes[source.scene_dir],
+                    )
+                    if event is not None:
+                        selected = source, event
+                        break
             if selected is None:
                 report(
                     f"No eligible source remains for {event_type}"
@@ -293,13 +302,10 @@ def prepare_evolution_scenes(
                     + f" | prepared={len(plans) - event_plan_start}/{scenes_per_event}"
                 )
                 if flow_class is not None:
-                    raise ValueError(
-                        "Unable to generate the requested number of "
-                        f"{event_type} scenes for {flow_class} flows"
-                    )
+                    continue
                 break
             source, event = selected
-            used_source_scene_ids.add(source.scene_dir.name)
+            used_changes[source.scene_dir].add((event["entity_id"], event.get("after_demand_mbps")))
             serial += 1
             event_scenario_id = f"E{serial:08d}"
             evolved_scene_numeric_id = next_scene_numeric_id
@@ -340,10 +346,7 @@ def prepare_evolution_scenes(
                     event_type=event_type,
                     original_scene_id=source.scene_dir.name,
                     evolved_scene_id=evolved_scene_id,
-                    original_scene_file=(
-                        original_scenes_root
-                        / f"{source.scene_dir.name}.jsonl"
-                    ),
+                    original_scene_file=source.twin_file,
                     evolved_scene_file=(
                         evolution_scenes_root
                         / f"{evolved_scene_id}.jsonl"
@@ -362,7 +365,7 @@ def prepare_evolution_scenes(
         config=config,
         category=category,
         scenes_root=root,
-        source_scene_count=len(sources),
+        source_scene_count=len(source_directories),
         plans=tuple(plans),
     )
 
@@ -587,7 +590,7 @@ def _validate_templates(
         expected_answers = (
             ("increase", "unchanged", "decrease")
             if rule.comparison_kind == "numeric"
-            else _state_transition_answers(rule.target_entity_type)
+            else _state_transition_answers(rule)
         )
         if template.answer_values != expected_answers:
             raise ValueError(
@@ -643,6 +646,17 @@ def _evolution_options(category: CategoryConfig) -> dict[str, object]:
     return options
 
 
+def _fault_event(entity_type: str, entity_id: str, preference: str | None = None) -> dict[str, Any]:
+    return {
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "input_entity_id": entity_id,
+        "before_state": "normal",
+        "sampling_preference": preference,
+        "used_preference": preference is not None,
+    }
+
+
 def _select_event(
     source: EvolutionSourceScene,
     spec: EvolutionEventType,
@@ -650,38 +664,52 @@ def _select_event(
     options: dict[str, object],
     *,
     flow_class: str | None = None,
+    used_changes: Set[tuple[str, float | None]] = frozenset(),
 ) -> dict[str, Any] | None:
-    event_entity = _choose_event_entity(
-        source,
-        spec,
-        rng,
-        flow_class=flow_class,
-    )
-    if event_entity is None:
+    if source.has_physical_faults:
         return None
-    public_event_id, raw_event_id, state = event_entity
-    event: dict[str, Any] = {
-        "entity_type": spec.entity_type,
-        "entity_id": public_event_id,
-        "input_entity_id": raw_event_id,
-        "before_state": state,
-    }
-
-    if spec.entity_type == "data_flow":
-        multiplier_range = options["load_change_multiplier_range"]
-        lower, upper = multiplier_range
-        event["multiplier"] = rng.uniform(float(lower), float(upper))
-        row = next(
-            row for row in source.traffic if str(row["flow_id"]) == raw_event_id
-        )
-        before_demand = float(row["demand_mbps"])
-        after_demand = round(before_demand * event["multiplier"], 6)
-        if not _demand_changed(before_demand, after_demand):
+    if spec.entity_type in {"node", "channel"}:
+        rows = source.nodes if spec.entity_type == "node" else source.channels
+        ids = [
+            str(row[f"{spec.entity_type}_id"]) for row in rows
+            if row.get("state", "normal") == "normal"
+            and (str(row[f"{spec.entity_type}_id"]), None) not in used_changes
+        ]
+        if not ids:
             return None
+        return _fault_event(spec.entity_type, rng.choice(ids))
+
+    allowed_ids = (
+        set(source.saturated_flow_ids) if flow_class == "saturated"
+        else set(source.normal_flow_ids) if flow_class == "normal"
+        else None
+    )
+    flows = [
+        row for row in source.traffic
+        if float(row.get("demand_mbps", 0)) > 0
+        and (allowed_ids is None or str(row["flow_id"]) in allowed_ids)
+    ]
+    lower, upper = options["load_change_multiplier_range"]
+    rng.shuffle(flows)
+    for flow in flows:
+        flow_id = str(flow["flow_id"])
+        demand = float(flow["demand_mbps"])
+        multiplier = rng.uniform(float(lower), float(upper))
+        new_demand = round(demand * multiplier, 6)
+        if not _demand_changed(demand, new_demand) or (flow_id, new_demand) in used_changes:
+            continue
+        event = {
+            "entity_type": "data_flow",
+            "entity_id": flow_id,
+            "input_entity_id": flow_id,
+            "before_state": "normal",
+            "multiplier": multiplier,
+            "after_demand_mbps": new_demand,
+        }
         if flow_class is not None:
             event["source_flow_class"] = flow_class
-
-    return event
+        return event
+    return None
 
 
 def _change_placeholder(
@@ -707,65 +735,75 @@ def template_placeholder_names(
     return names
 
 
-def _choose_event_entity(
-    source: EvolutionSourceScene,
-    spec: EvolutionEventType,
-    rng: random.Random,
-    *,
-    flow_class: str | None = None,
-) -> tuple[str, str, str] | None:
-    if source.physical_faults:
-        return None
+def _preferred_fault_locations(scene: SceneData, entity_type: str, preference: str) -> set[str]:
+    """Cut a competing flow upstream while preserving traffic to a busy downstream outlet."""
+    upstream = set()
+    downstream = set()
+    for interface in scene.entities("interface"):
+        nodes = interface.relations["node"]
+        channels = interface.relations["channel"]
+        if len(nodes) != 1 or len(channels) != 1:
+            continue
+        hop = (nodes[0], channels[0])
+        props = interface.properties
+        if interface.label == "saturated" or (_finite_number(props.get("tx_drop_packets")) or 0) > 0:
+            upstream.add(hop)
+        if preference == "normal_to_congested":
+            if (_finite_number(props.get("queue_current_packets")) or 0) > 0:
+                downstream.add(hop)
+        else:
+            channel = scene.entity("channel", channels[0])
+            if channel is None or channel.label != "normal":
+                continue
+            capacity = _finite_number(channel.properties.get("original_capacity_mbps"))
+            rate = _finite_number(props.get("tx_rate_mbps"))
+            if capacity is None or capacity <= 0 or rate is None:
+                continue
+            if NEAR_SATURATION_RATIO <= rate / capacity < SATURATION_THRESHOLD:
+                downstream.add(hop)
+    if not upstream or not downstream:
+        return set()
 
-    if spec.entity_type == "node":
-        candidates = [
-            (str(row["node_id"]), str(row["node_id"]), str(row.get("state", "normal")))
-            for row in source.nodes
-            if str(row.get("state", "normal")) == "normal"
-        ]
-    elif spec.entity_type == "channel":
-        candidates = [
-            (
-                str(row["channel_id"]),
-                str(row["channel_id"]),
-                str(row.get("state", "normal")),
-            )
-            for row in source.channels
-            if str(row.get("state", "normal")) == "normal"
-        ]
-    elif spec.entity_type == "interface":
-        candidates = [
-            (
-                source.public_interface_id_by_raw_id[str(row["interface_id"])],
-                str(row["interface_id"]),
-                str(row.get("state", "normal")),
-            )
-            for row in source.interfaces
-            if str(row.get("state", "normal")) == "normal"
-            and str(row["interface_id"]) in source.public_interface_id_by_raw_id
-        ]
-    else:
-        allowed_flow_ids = (
-            set(source.saturated_flow_ids)
-            if flow_class == "saturated"
-            else set(source.normal_flow_ids)
-            if flow_class == "normal"
-            else None
-        )
-        candidates = [
-            (str(row["flow_id"]), str(row["flow_id"]), "normal")
-            for row in source.traffic
-            if float(row.get("demand_mbps", 0.0)) > 0
-            and (
-                allowed_flow_ids is None
-                or str(row["flow_id"]) in allowed_flow_ids
-            )
-        ]
-    return rng.choice(candidates) if candidates else None
+    hops = {}
+    routes = {}
+    positions = defaultdict(dict)
+    normal_flows = set()
+    for flow in scene.entities("data_flow"):
+        path = _complete_flow_path(scene, flow)
+        if path is None or flow.label not in {"normal", "congested"}:
+            continue
+        nodes, channels = path
+        channel_ids = [channel.entity_id for channel in channels]
+        flow_id = flow.entity_id
+        routes[flow_id] = nodes if entity_type == "node" else channel_ids
+        hops[flow_id] = list(zip(nodes, channel_ids))
+        for index, hop in enumerate(hops[flow_id]):
+            positions[hop][flow_id] = index
+        if flow.label == "normal":
+            normal_flows.add(flow_id)
+
+    locations = set()
+    for outlet in downstream:
+        users = positions[outlet]
+        for flow_id, outlet_index in users.items():
+            protected = set(routes[flow_id])
+            if preference == "normal_to_congested":
+                targets = normal_flows.intersection(users) - {flow_id}
+                if not targets:
+                    continue
+                # Leave at least one normal flow using this same outlet intact.
+                protected.update(set.intersection(*(set(routes[target]) for target in targets)))
+            for shared in upstream.intersection(hops[flow_id][:outlet_index]):
+                for rival, index in positions[shared].items():
+                    if rival not in users:
+                        locations.update(set(routes[rival][:index]) - protected)
+    return {
+        entity_id for entity_id in locations
+        if _evidence_backed_entity_state(scene, entity_type, entity_id) is not None
+    }
 
 
 def _flow_touches_entity(
-    scene: SceneData,
     flow: EntityRecord,
     entity_type: str,
     entity_id: str,
@@ -782,25 +820,20 @@ def _flow_touches_entity(
             str(channel_id)
             for channel_id in flow.relations.get("path_channels", [])
         }
-    interface = scene.entity("interface", entity_id)
-    return interface is not None and any(
-        _flow_touches_entity(scene, flow, "channel", channel_id)
-        for channel_id in interface.relations["channel"]
-    )
+    return False
 
 
 def _entity_placeholder(entity_type: str) -> str:
     return {
         "node": "node_id",
         "channel": "channel_id",
-        "interface": "interface_id",
         "data_flow": "data_flow_id",
     }[entity_type]
 
 
 def _load_source_scene(
     scene_dir: Path,
-    twin_file: Path,
+    twin: SceneData,
 ) -> EvolutionSourceScene:
     nodes, _ = _read_csv(scene_dir / "nodes.csv")
     channels, _ = _read_csv(scene_dir / "channels.csv")
@@ -810,7 +843,6 @@ def _load_source_scene(
         scene_dir / "routing_matrix.csv",
         len(nodes),
     )
-    twin = SceneData.from_jsonl(twin_file)
     saturated_flow_ids: list[str] = []
     normal_flow_ids: list[str] = []
     for flow in twin.entities("data_flow"):
@@ -833,55 +865,19 @@ def _load_source_scene(
         elif flow.label == "normal":
             normal_flow_ids.append(flow.entity_id)
 
-    public_by_raw: dict[str, str] = {}
-    for row in interfaces:
-        raw_id = str(row["interface_id"])
-        node_id = str(row["node"])
-        interface_index = int(float(row["interface_index"]))
-        public_id = f"{node_id}IF{interface_index:06d}"
-        public_by_raw[raw_id] = public_id
-
-    faults: list[dict[str, str]] = []
-    faults.extend(
-        {
-            "entity_type": "node",
-            "entity_id": str(row["node_id"]),
-            "input_entity_id": str(row["node_id"]),
-            "state": str(row.get("state", "normal")),
-        }
-        for row in nodes
-        if str(row.get("state", "normal")) == "disabled"
-    )
-    faults.extend(
-        {
-            "entity_type": "channel",
-            "entity_id": str(row["channel_id"]),
-            "input_entity_id": str(row["channel_id"]),
-            "state": str(row.get("state", "normal")),
-        }
-        for row in channels
-        if str(row.get("state", "normal")) in {"disabled", "degraded"}
-    )
-    faults.extend(
-        {
-            "entity_type": "interface",
-            "entity_id": public_by_raw.get(str(row["interface_id"]), ""),
-            "input_entity_id": str(row["interface_id"]),
-            "state": str(row.get("state", "normal")),
-        }
-        for row in interfaces
-        if str(row.get("state", "normal")) == "disabled"
-        and public_by_raw.get(str(row["interface_id"]), "")
+    has_physical_faults = (
+        any(row.get("state") == "disabled" for row in nodes)
+        or any(row.get("state") in {"disabled", "degraded"} for row in channels)
+        or any(row.get("state") == "disabled" for row in interfaces)
     )
     return EvolutionSourceScene(
         scene_dir=scene_dir,
+        twin_file=twin.source_file,
         nodes=tuple(nodes),
         channels=tuple(channels),
-        interfaces=tuple(interfaces),
         traffic=tuple(traffic),
         routing_matrix=routing_matrix,
-        physical_faults=tuple(faults),
-        public_interface_id_by_raw_id=public_by_raw,
+        has_physical_faults=has_physical_faults,
         saturated_flow_ids=tuple(saturated_flow_ids),
         normal_flow_ids=tuple(normal_flow_ids),
     )
@@ -905,7 +901,7 @@ def _create_evolved_scene(
 
     nodes, node_fields = _read_csv(destination / "nodes.csv")
     channels, channel_fields = _read_csv(destination / "channels.csv")
-    interfaces, interface_fields = _read_csv(destination / "interfaces.csv")
+    interfaces, _ = _read_csv(destination / "interfaces.csv")
     traffic = _read_jsonl(destination / "traffic.jsonl")
     entity_type = str(event["entity_type"])
     raw_id = str(event["input_entity_id"])
@@ -919,10 +915,6 @@ def _create_evolved_scene(
         row["state"] = "disabled"
         row["capacity_multiplier"] = "1.0"
         event["after_state"] = row["state"]
-    elif entity_type == "interface":
-        row = _find_row(interfaces, "interface_id", raw_id)
-        row["state"] = "disabled"
-        event["after_state"] = row["state"]
     else:
         row = _find_row(traffic, "flow_id", raw_id)
         before_demand = float(row["demand_mbps"])
@@ -935,7 +927,6 @@ def _create_evolved_scene(
 
     _write_csv(destination / "nodes.csv", node_fields, nodes)
     _write_csv(destination / "channels.csv", channel_fields, channels)
-    _write_csv(destination / "interfaces.csv", interface_fields, interfaces)
     _write_jsonl(destination / "traffic.jsonl", traffic)
     _update_evolution_metadata(
         destination / "metadata.json",
@@ -1139,13 +1130,11 @@ def _target_is_related_to_event(
         return False
     return any(
         _flow_touches_entity(
-            scene,
             flow,
             event_entity_type,
             event_id,
         )
         and _flow_touches_entity(
-            scene,
             flow,
             target_entity_type,
             target_id,

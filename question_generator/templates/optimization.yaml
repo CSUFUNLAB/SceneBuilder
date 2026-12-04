@@ -18,7 +18,6 @@ strategies:
 templates:
   - id: TO0001
     strategy: channel_expansion
-    question: Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest increase in total network throughput?
     form:
       - "Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest increase in total network throughput?"
       - "Which candidate channel in $candidate_channel_ids$, incident to node $node_id$, should have its capacity increased to $target_capacity_mbps$ Mbps to maximize the increase in total network throughput?"
@@ -26,7 +25,6 @@ templates:
 
   - id: TO0002
     strategy: routing_adjustment
-    question: Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to maximize the aggregate received throughput of all data flows destined for that node?
     form:
       - "Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to maximize the aggregate received throughput of all data flows destined for that node?"
       - "For destination node $destination_node_id$, which candidate next hop in $candidate_next_hop_ids$ should routing node $routing_node_id$ use in its entry for that destination to maximize the aggregate received throughput of all flows destined for that node?"
@@ -34,7 +32,6 @@ templates:
 
   - id: TO0003
     strategy: channel_expansion
-    question: Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest reduction in the packet-weighted mean end-to-end delay across all data flows without increasing the network-wide aggregate packet loss rate?
     form:
       - "Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest reduction in the packet-weighted mean end-to-end delay across all data flows without increasing the network-wide aggregate packet loss rate?"
       - "Which candidate channel in $candidate_channel_ids$, incident to node $node_id$, should have its capacity increased to $target_capacity_mbps$ Mbps to achieve the greatest reduction in packet-weighted mean end-to-end delay across all flows without increasing the network-wide aggregate packet loss rate?"
@@ -42,7 +39,6 @@ templates:
 
   - id: TO0004
     strategy: channel_expansion
-    question: Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest reduction in the network-wide aggregate packet loss rate?
     form:
       - "Among candidate channels $candidate_channel_ids$ incident to node $node_id$, which channel should have its capacity increased to $target_capacity_mbps$ Mbps to produce the largest reduction in the network-wide aggregate packet loss rate?"
       - "Which candidate channel in $candidate_channel_ids$, incident to node $node_id$, should have its capacity increased to $target_capacity_mbps$ Mbps to achieve the greatest reduction in the network-wide aggregate packet loss rate?"
@@ -50,7 +46,6 @@ templates:
 
   - id: TO0005
     strategy: routing_adjustment
-    question: Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to minimize the packet-weighted mean end-to-end delay of all data flows destined for that node without increasing their aggregate packet loss rate?
     form:
       - "Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to minimize the packet-weighted mean end-to-end delay of all data flows destined for that node without increasing their aggregate packet loss rate?"
       - "For destination node $destination_node_id$, which candidate next hop in $candidate_next_hop_ids$ should routing node $routing_node_id$ use in its entry for that destination to minimize the packet-weighted mean end-to-end delay of all flows destined for that node without increasing their aggregate packet loss rate?"
@@ -58,7 +53,6 @@ templates:
 
   - id: TO0006
     strategy: routing_adjustment
-    question: Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to minimize the aggregate packet loss rate of all data flows destined for that node?
     form:
       - "Which next hop among $candidate_next_hop_ids$ should node $routing_node_id$ use in its routing entry for destination node $destination_node_id$ to minimize the aggregate packet loss rate of all data flows destined for that node?"
       - "For destination node $destination_node_id$, which candidate next hop in $candidate_next_hop_ids$ should routing node $routing_node_id$ use in its entry for that destination to minimize the aggregate packet loss rate of all flows destined for that node?"
@@ -66,7 +60,6 @@ templates:
 
   - id: TO0007
     strategy: fault_repair
-    question: If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the highest total network throughput?
     form:
       - "If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the highest total network throughput?"
       - "Among the failed entities $candidate_fault_entity_ids$, which single entity should be repaired to maximize total network throughput?"
@@ -74,7 +67,6 @@ templates:
 
   - id: TO0008
     strategy: fault_repair
-    question: If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the lowest packet-weighted mean end-to-end delay across all data flows without resulting in a higher network-wide aggregate packet loss rate than the alternative repair?
     form:
       - "If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the lowest packet-weighted mean end-to-end delay across all data flows without resulting in a higher network-wide aggregate packet loss rate than the alternative repair?"
       - "Among the failed entities $candidate_fault_entity_ids$, which single repair yields the lowest packet-weighted mean end-to-end delay across all flows without a higher network-wide aggregate packet loss rate than the alternative repair?"
@@ -82,7 +74,6 @@ templates:
 
   - id: TO0009
     strategy: fault_repair
-    question: If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the lowest network-wide aggregate packet loss rate?
     form:
       - "If $candidate_fault_entity_ids$ fail and only one can be repaired, which entity should be repaired to achieve the lowest network-wide aggregate packet loss rate?"
       - "Among the failed entities $candidate_fault_entity_ids$, which single entity should be repaired to minimize the network-wide aggregate packet loss rate?"

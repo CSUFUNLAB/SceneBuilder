@@ -10,7 +10,6 @@ _PLACEHOLDER_PATTERN = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\$")
 
 EVOLUTION_EVENT_SEMANTICS = {
     "node_failure": ("node", "failure"),
-    "interface_failure": ("interface", "failure"),
     "channel_failure": ("channel", "failure"),
     "flow_load_change": ("data_flow", "load_change"),
 }
@@ -29,11 +28,10 @@ def evolution_event_semantics(event_type_id: str) -> tuple[str, str]:
 class QuestionTemplate:
     template_id: str
     category: str
-    question: str
+    forms: tuple[str, ...]
     answer_type: str
     answer_values: tuple[str, ...]
     placeholders: tuple[str, ...]
-    forms: tuple[str, ...]
     strategy: str | None = None
 
     @property
@@ -41,7 +39,7 @@ class QuestionTemplate:
         return self.answer_type in {"node_id", "channel_id", "entity_id"}
 
     def render(self, replacements: dict[str, str]) -> str:
-        rendered = self.question
+        rendered = self.forms[0]
         for placeholder in self.placeholders:
             if placeholder not in replacements:
                 raise ValueError(f"Missing ${placeholder}$ for {self.template_id}")
