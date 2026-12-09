@@ -64,14 +64,14 @@ class EvolutionQuestionRule:
 
 _QUESTION_RULES = {
     "TE0001": EvolutionQuestionRule("node_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0003": EvolutionQuestionRule("node_failure", "channel", "state_prediction"),
-    "TE0004": EvolutionQuestionRule("node_failure", "data_flow", "state_prediction"),
-    "TE0009": EvolutionQuestionRule("channel_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0011": EvolutionQuestionRule("channel_failure", "channel", "state_prediction"),
-    "TE0012": EvolutionQuestionRule("channel_failure", "data_flow", "state_prediction"),
-    "TE0013": EvolutionQuestionRule("flow_load_change", "data_flow", "numeric", "throughput_mbps"),
-    "TE0015": EvolutionQuestionRule("flow_load_change", "channel", "state_prediction"),
-    "TE0016": EvolutionQuestionRule("flow_load_change", "data_flow", "state_prediction"),
+    "TE0002": EvolutionQuestionRule("node_failure", "channel", "state_prediction"),
+    "TE0003": EvolutionQuestionRule("node_failure", "data_flow", "state_prediction"),
+    "TE0004": EvolutionQuestionRule("channel_failure", "data_flow", "numeric", "throughput_mbps"),
+    "TE0005": EvolutionQuestionRule("channel_failure", "channel", "state_prediction"),
+    "TE0006": EvolutionQuestionRule("channel_failure", "data_flow", "state_prediction"),
+    "TE0007": EvolutionQuestionRule("flow_load_change", "data_flow", "numeric", "throughput_mbps"),
+    "TE0008": EvolutionQuestionRule("flow_load_change", "channel", "state_prediction"),
+    "TE0009": EvolutionQuestionRule("flow_load_change", "data_flow", "state_prediction"),
 }
 
 
@@ -204,7 +204,7 @@ def prepare_evolution_scenes(
     saturated_count = round(scenes_per_event * float(options["load_change_saturated_flow_ratio"]))
     relief_count = 0
     for template in template_bundle.templates:
-        if template.template_id == "TE0015":
+        if template.template_id == "TE0008":
             quotas = dict(_target_counts(template, category.questions_per_template))
             relief_count = min(saturated_count, quotas.get(CHANNEL_RELIEF, 0))
     relief_candidates: list[tuple[int, float, EvolutionSourceScene, dict[str, Any]]] = []

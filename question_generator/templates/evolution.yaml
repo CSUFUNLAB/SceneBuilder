@@ -20,49 +20,49 @@ templates:
       - "After node $node_id$ fails, will the throughput of data flow $data_flow_id$ increase, decrease, or remain within +/-3% of its original value?"
     answer: [increase, unchanged, decrease]
 
-  - id: TE0003
+  - id: TE0002
     form:
       - "If node $node_id$ fails, how will the operating state of channel $channel_id$ change: from normal to saturated, from saturated to normal, or remain unchanged?"
       - "After node $node_id$ fails, what change occurs in the operating state of channel $channel_id$: normal to saturated, saturated to normal, or unchanged?"
     answer: [normal_to_saturated, saturated_to_normal, unchanged]
 
-  - id: TE0004
+  - id: TE0003
     form:
       - "If node $node_id$ fails, how will the operating state of data flow $data_flow_id$ change?"
       - "After node $node_id$ fails, what change occurs in the operating state of data flow $data_flow_id$?"
     answer: [normal_to_congested, normal_to_failed, congested_to_normal, congested_to_failed, unchanged]
 
-  - id: TE0009
+  - id: TE0004
     form:
       - "If channel $channel_id$ fails, how will the throughput of data flow $data_flow_id$ change: increase, decrease, or remain unchanged within +/-3%?"
       - "After channel $channel_id$ fails, will the throughput of data flow $data_flow_id$ increase, decrease, or remain within +/-3% of its original value?"
     answer: [increase, unchanged, decrease]
 
-  - id: TE0011
+  - id: TE0005
     form:
       - "If channel $changed_channel_id$ fails, how will the operating state of channel $channel_id$ change: from normal to saturated, from saturated to normal, or remain unchanged?"
       - "After channel $changed_channel_id$ fails, what change occurs in the operating state of channel $channel_id$: normal to saturated, saturated to normal, or unchanged?"
     answer: [normal_to_saturated, saturated_to_normal, unchanged]
 
-  - id: TE0012
+  - id: TE0006
     form:
       - "If channel $channel_id$ fails, how will the operating state of data flow $data_flow_id$ change?"
       - "After channel $channel_id$ fails, what change occurs in the operating state of data flow $data_flow_id$?"
     answer: [normal_to_congested, normal_to_failed, congested_to_normal, congested_to_failed, unchanged]
 
-  - id: TE0013
+  - id: TE0007
     form:
       - "If the demand of data flow $changed_data_flow_id$ becomes $demand_mbps$ Mbps, how will the throughput of data flow $data_flow_id$ change: increase, decrease, or remain unchanged within +/-3%?"
       - "After the demand of data flow $changed_data_flow_id$ becomes $demand_mbps$ Mbps, will the throughput of data flow $data_flow_id$ increase, decrease, or remain within +/-3% of its original value?"
     answer: [increase, unchanged, decrease]
 
-  - id: TE0015
+  - id: TE0008
     form:
       - "If the demand of data flow $data_flow_id$ becomes $demand_mbps$ Mbps, how will the operating state of channel $channel_id$ change: from normal to saturated, from saturated to normal, or remain unchanged?"
       - "After the demand of data flow $data_flow_id$ becomes $demand_mbps$ Mbps, what change occurs in the operating state of channel $channel_id$: normal to saturated, saturated to normal, or unchanged?"
     answer: [normal_to_saturated, saturated_to_normal, unchanged]
 
-  - id: TE0016
+  - id: TE0009
     form:
       - "If the demand of data flow $changed_data_flow_id$ becomes $demand_mbps$ Mbps, how will the operating state of data flow $data_flow_id$ change?"
       - "After the demand of data flow $changed_data_flow_id$ becomes $demand_mbps$ Mbps, what change occurs in the operating state of data flow $data_flow_id$?"
