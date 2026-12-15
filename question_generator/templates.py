@@ -7,8 +7,8 @@ from typing import Any
 import yaml
 
 from .models import (
-    EVOLUTION_EVENT_SEMANTICS,
-    EvolutionEventType,
+    PREDICTION_EVENT_SEMANTICS,
+    PredictionEventType,
     OptimizationStrategy,
     QuestionTemplate,
     QuestionTemplateBundle,
@@ -25,7 +25,7 @@ _OPTIMIZATION_ANSWER_TYPES = {
 }
 _TEMPLATE_ID_PREFIXES = {
     "analysis": "TA",
-    "evolution": "TE",
+    "prediction": "TP",
     "optimization": "TO",
 }
 _REQUIRED_OPTIMIZATION_STRATEGY_IDS = frozenset(
@@ -74,22 +74,22 @@ def _reject_unknown(
         raise ValueError(f"{location} has unsupported fields: {unknown}")
 
 
-def _load_evolution_events(
+def _load_prediction_events(
     raw_events: object,
     template_path: Path,
     category: str,
-) -> tuple[EvolutionEventType, ...]:
-    if category != "evolution":
+) -> tuple[PredictionEventType, ...]:
+    if category != "prediction":
         if raw_events not in (None, []):
             raise ValueError(
-                f"{template_path}: only evolution templates may define events"
+                f"{template_path}: only prediction templates may define events"
             )
         return ()
 
     raw_list = _list(raw_events, f"{template_path}:events")
     if not raw_list:
         raise ValueError(f"{template_path}:events must not be empty")
-    events: list[EvolutionEventType] = []
+    events: list[PredictionEventType] = []
     seen_ids: set[str] = set()
     for index, raw_event in enumerate(raw_list, start=1):
         location = f"{template_path}:events[{index}]"
@@ -98,16 +98,16 @@ def _load_evolution_events(
         event_id = _identifier(event.get("id"), f"{location}.id")
         if event_id in seen_ids:
             raise ValueError(f"{location}.id duplicates {event_id}")
-        if event_id not in EVOLUTION_EVENT_SEMANTICS:
-            raise ValueError(f"{location}.id has unsupported evolution event: {event_id}")
+        if event_id not in PREDICTION_EVENT_SEMANTICS:
+            raise ValueError(f"{location}.id has unsupported prediction event: {event_id}")
         entity_type = _identifier(event.get("entity_type"), f"{location}.entity_type")
-        expected_type, _ = EVOLUTION_EVENT_SEMANTICS[event_id]
+        expected_type, _ = PREDICTION_EVENT_SEMANTICS[event_id]
         if entity_type != expected_type:
             raise ValueError(
                 f"{location}.entity_type must be {expected_type} for {event_id}"
             )
         description = _text(event.get("description"), f"{location}.description")
-        events.append(EvolutionEventType(event_id, entity_type, description))
+        events.append(PredictionEventType(event_id, entity_type, description))
         seen_ids.add(event_id)
     return tuple(events)
 
@@ -318,7 +318,7 @@ def load_template_bundle(
         )
     # The template selects the interventions; the built-in catalog defines
     # their supported physical semantics, not which events should be generated.
-    event_types = _load_evolution_events(
+    event_types = _load_prediction_events(
         root.get("events"), template_path, category,
     )
     optimization_strategies = _load_optimization_strategies(

@@ -1,10 +1,10 @@
 seed: 42
-train_ratio: 0.6
+evolution_ratio: 0.6
 
 # Question files and generated scene roots are resolved from this config.
 question_config: question_generator.yaml
 
 # Dataset questions, scenes, and shared task templates.
-train_output_root: ../../STN-Runtime/datasets/STN_tasks/train
+evolution_output_root: ../../STN-Runtime/datasets/STN_tasks/evolution
 test_output_root: ../../STN-Runtime/datasets/STN_tasks/test
 template_output_root: ../../STN-Runtime/datasets/STN_tasks/question_template

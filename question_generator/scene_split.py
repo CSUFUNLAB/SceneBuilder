@@ -8,7 +8,7 @@ from typing import Any, Callable
 def split_scene_groups(
     records: list[dict[str, Any]],
     *,
-    train_ratio: float,
+    evolution_ratio: float,
     seed: int,
     enum_templates: set[str],
     scene_id: Callable[[dict[str, Any]], str],
@@ -24,7 +24,7 @@ def split_scene_groups(
     key_index = {key: i for i, key in enumerate(keys)}
     totals = Counter(strata)
     targets = tuple(
-        min(totals[key] - 1, max(1, round(totals[key] * train_ratio)))
+        min(totals[key] - 1, max(1, round(totals[key] * evolution_ratio)))
         if totals[key] > 1 else totals[key]
         for key in keys
     )
@@ -100,12 +100,12 @@ def split_scene_groups(
         failed.add(state)
         return None
 
-    train_scenes = search(0, (0,) * len(keys))
-    if train_scenes is None:
+    evolution_scenes = search(0, (0,) * len(keys))
+    if evolution_scenes is None:
         raise ValueError(
-            "Cannot meet template/label quotas without splitting a scene across train "
+            "Cannot meet template/label quotas without splitting a scene across evolution "
             "and test. Generate more independent scenes or adjust the question quotas."
         )
-    train = [r for r in records if scene_id(r) in train_scenes]
-    test = [r for r in records if scene_id(r) not in train_scenes]
-    return train, test
+    evolution = [r for r in records if scene_id(r) in evolution_scenes]
+    test = [r for r in records if scene_id(r) not in evolution_scenes]
+    return evolution, test

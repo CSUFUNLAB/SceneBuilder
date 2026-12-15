@@ -23,11 +23,11 @@ python main.py twin -t origin
 # 3. 生成分析问题
 python main.py questions -t analysis -c configs/question_generator.yaml
 
-# 4. 生成演化场景及 Twin
-python main.py twin -t evolution
+# 4. 生成预测场景及 Twin
+python main.py twin -t prediction
 
-# 5. 生成演化问题
-python main.py questions -t evolution -c configs/question_generator.yaml
+# 5. 生成预测问题
+python main.py questions -t prediction -c configs/question_generator.yaml
 
 # 6. 生成优化候选场景及 Twin
 python main.py twin -t optimization
@@ -35,7 +35,7 @@ python main.py twin -t optimization
 # 7. 生成优化问题
 python main.py questions -t optimization -c configs/question_generator.yaml
 
-# 8. 按场景隔离划分训练集和测试集
+# 8. 按场景隔离划分演化集和测试集
 python main.py split -c configs/dataset_split.yaml
 ```
 
@@ -50,9 +50,9 @@ python main.py questions -t analysis --scene-root generated/Geant2012
 python main.py split --scene-root generated/Geant2012
 ```
 
-只生成 Geant2012 的演化、优化 Twin 时，也传入相同的 `--scene-root`；省略参数会处理全部网络。
+只生成 Geant2012 的预测、优化 Twin 时，也传入相同的 `--scene-root`；省略参数会处理全部网络。
 问题生成会为各网络分别保存问题列表；数据集划分仍按配置或显式 `--scene-root` 选择目录。
-两套生成内容独立保存；`split` 的训练集、测试集输出目录仍由划分配置决定，切换拓扑
+两套生成内容独立保存；`split` 的演化集、测试集输出目录仍由划分配置决定，切换拓扑
 不会自动更换输出目录，运行前仍须保证这些目录为空。
 
 命令格式为：
@@ -65,9 +65,9 @@ python main.py <模式> [选项]
 
 - `init`：配置并编译已有的 ns-3 源码；加 `-p` 可先从压缩包解压。
 - `scenes`：生成网络场景的原始输入。
-- `twin`：生成 `origin`、`evolution` 或 `optimization` Twin。
+- `twin`：生成 `origin`、`prediction` 或 `optimization` Twin。
 - `questions`：从已有 Twin 和标签生成问题。
-- `split`：按问题模板分别划分训练集和测试集。
+- `split`：按问题模板分别划分演化集和测试集。
 - `clean`：默认清理全部拓扑的生成数据并调用 ns-3 clean；可用 `-o` 只清理指定数据层。
 
 ### 0. 初始化 ns-3
@@ -142,15 +142,15 @@ python main.py twin -t origin
 不传 `--scene-root` 时，自动处理 `generated/` 下所有包含原始场景输入的网络目录，
 例如 `generated/Abilene/` 和 `generated/Geant2012/`；直接位于 `generated/origin/input/`
 的场景也会纳入。`--scene-root generated/Geant2012` 则只处理该网络。
-这一默认行为同时适用于 `origin`、`evolution`、`optimization` 三种 Twin 类型，
+这一默认行为同时适用于 `origin`、`prediction`、`optimization` 三种 Twin 类型，
 不再由问题配置中的 `scenes_root` 限定为某个网络。
-下文的 `origin/`、`evo/` 和 `opt/` 路径均相对于选定的拓扑目录。
+下文的 `origin/`、`predict/` 和 `opt/` 路径均相对于选定的拓扑目录。
 
-使用 4 个线程并发生成（演化和优化 Twin 同样支持 `--threads`）：
+使用 4 个线程并发生成（预测和优化 Twin 同样支持 `--threads`）：
 
 ```bash
 python main.py twin -t origin --threads 4
-python main.py twin -t evolution --threads 4
+python main.py twin -t prediction --threads 4
 python main.py twin -t optimization --threads 4
 ```
 
@@ -175,27 +175,27 @@ Twin 不导出接口的 `rx_drop_packets`：旧字段混合了故障注入错误
 流量保留为 `offered` 和发送丢弃，实际收发仍为零。旧版节点故障曾额外关闭 IPv4 接口，
 会丢失这些发送尝试；已有 Twin 需要重新仿真，不能仅重建问题或解释。
 
-Twin 命令不会删除或覆盖已有 Twin、标签、演化派生场景或问题。只要目标输出已经存在，
+Twin 命令不会删除或覆盖已有 Twin、标签、预测派生场景或问题。只要目标输出已经存在，
 命令就会停止并提示先清理对应分组，例如 `python main.py clean -o twin -t origin`。旧版
 `origin/scenes/<scene_id>/` 中仍有 Twin 时会在迁移前拒绝执行；显式清理 Twin 后，
 下一次 `twin -t origin` 才会把保留下来的原始输入迁移到 `origin/input/<scene_id>/`。
 
-生成演化场景及 Twin：
+生成预测场景及 Twin：
 
 ```bash
-python main.py twin -t evolution
+python main.py twin -t prediction
 ```
 
 该命令从具有完整原始 Twin 和标签的 origin 场景中选择事件，将变更施加到
-复制的静态输入并写入 `evo/input/<scene_id>/`，然后将演化 Twin 写入
-`evo/scenes/<scene_id>.jsonl`。模板文件的 `events` 列表声明节点故障、信道故障和数据流需求变化三类事件。
+复制的静态输入并写入 `predict/input/<scene_id>/`，然后将预测 Twin 写入
+`predict/scenes/<scene_id>.jsonl`。模板文件的 `events` 列表声明节点故障、信道故障和数据流需求变化三类事件。
 每类事件的三个问题模板共用同一组 Twin。节点故障使所有本地接口停止收发。
 信道故障使该信道无法交付，端点仍可发送。
-同一个无物理故障的 origin 可以派生多个 evo。每个 evo 都从该 origin 独立施加一个事件。
+同一个无物理故障的 origin 可以派生多个 predict。每个 predict 都从该 origin 独立施加一个事件。
 
 准备阶段会立即输出配置加载、原始场景扫描和读取进度，随后显示各类变更的输入生成数量及
-累计耗时；处理中约每 5 秒更新一次，阶段结束时输出汇总。全部演化输入准备完成后才启动
-ns-3 仿真。`--threads` 控制后续仿真的并发进程数，`-s` 是仿真缩放系数；演化场景数量由
+累计耗时；处理中约每 5 秒更新一次，阶段结束时输出汇总。全部预测输入准备完成后才启动
+ns-3 仿真。`--threads` 控制后续仿真的并发进程数，`-s` 是仿真缩放系数；预测场景数量由
 `options.scenes_per_event` 控制。
 
 节点和信道故障分别在全部可用 origin 中筛选符合 `normal_to_saturated` 和 `normal_to_congested` 的位置。
@@ -203,11 +203,11 @@ ns-3 仿真。`--threads` 控制后续仿真的并发进程数，`-s` 是仿真�
 如果有流在到达该出口之前遇到竞争，则筛选能切断竞争流、保留目标流路径的上游故障位置。
 每次从仍有候选的倾向中等概率抽取一个，优先选择同类事件派生次数较少的 origin。同一 origin 的同一故障位置只使用一次。
 当两种倾向的候选都用完时，剩余配额用于普通随机故障。定向事件的 `sampling_preference` 记录抽到的倾向，
-普通故障的该字段为 `null`，`used_preference` 为 `false`。`questions -t evolution` 根据已完成的 origin/evo 场景对的实际观测出题，标签候选不足时保留缺额。
+普通故障的该字段为 `null`，`used_preference` 为 `false`。`questions -t prediction` 根据已完成的 origin/predict 场景对的实际观测出题，标签候选不足时保留缺额。
 
 负载变化事件按原始 Twin 状态分层抽样。默认 `load_change_saturated_flow_ratio: 0.5`，
 一半事件选取路径经过饱和信道或接口的流，另一半选取状态正常且路径上没有饱和信道或接口的流。
-饱和路径组为 TE0008 的 `saturated_to_normal` 保留与该标签题数相同的定向名额，当前为 7 个。
+饱和路径组为 TP0008 的 `saturated_to_normal` 保留与该标签题数相同的定向名额，当前为 7 个。
 在有观测证据的饱和信道上，优先选取繁忙方向实际带宽占比大的流。根据同方向其他流的需求和实测带宽，
 在配置的倍率范围内降低所选流的需求，使预计负载低于容量的 95%。定向事件以 `sampling_preference` 和 `preferred_channel_id` 记录倾向及目标信道。
 剩余名额（含定向候选不足的名额）在各自分组内随机选流，并从 `load_change_multiplier_range` 随机取倍率，默认范围为 `[0.0, 3.0]`。
@@ -254,10 +254,10 @@ python main.py twin -t optimization
 python main.py questions -t analysis -c configs/question_generator.yaml
 ```
 
-演化问题：
+预测问题：
 
 ```bash
-python main.py questions -t evolution -c configs/question_generator.yaml
+python main.py questions -t prediction -c configs/question_generator.yaml
 ```
 
 优化问题：
@@ -268,7 +268,7 @@ python main.py questions -t optimization -c configs/question_generator.yaml
 
 `-c` 默认使用 `configs/question_generator.yaml`。不传 `--scene-root` 时，自动遍历
 `generated/` 下具有对应场景输入的全部网络，分别生成问题并保存到各自的目录；
-也支持直接位于 `generated/origin/`、`generated/evo/`、`generated/opt/` 的场景。
+也支持直接位于 `generated/origin/`、`generated/predict/`、`generated/opt/` 的场景。
 例如 analysis 会分别处理 Abilene 和 Geant2012 的 origin 输入及 Twin。
 只为指定网络生成问题时，传入 `--scene-root`：
 
@@ -279,11 +279,11 @@ python main.py questions -t analysis \
 ```
 
 分析问题允许使用部分完成的 origin Twin；命令会报告已使用和跳过的场景数。只有没有
-任何完整场景时才会要求先运行 `python main.py twin -t origin`。演化问题同样允许部分完成：
-使用原始和演化 Twin 及两侧 `input/<scene>/labels.jsonl` 都存在的场景对，跳过未完成的
-场景对，并报告使用和跳过数量；只有没有完整场景对时才要求先生成 Twin。无需等全部演化
+任何完整场景时才会要求先运行 `python main.py twin -t origin`。预测问题同样允许部分完成：
+使用原始和预测 Twin 及两侧 `input/<scene>/labels.jsonl` 都存在的场景对，跳过未完成的
+场景对，并报告使用和跳过数量；只有没有完整场景对时才要求先生成 Twin。无需等全部预测
 场景跑完。问题通过比较变更前后的 Twin 生成实际满足目标变化的答案。
-演化状态题和吞吐量题均沿用分析分类题的规则，按模板声明的标签尽量均分配额：
+预测状态题和吞吐量题均沿用分析分类题的规则，按模板声明的标签尽量均分配额：
 每模板 20 题时，三分类为 7/7/6，四分类为 5/5/5/5。只采集真实结果和证据符合
 目标标签的候选；不足时少出题并按标签报告缺口，不用其他标签补满，也不补造标签。
 每个 Twin 对同一模板的同一标签最多贡献一道题，达到该标签配额后停止。
@@ -304,13 +304,14 @@ TO0001/TO0003/TO0004 的标签是 `Cxxxx` 信道 ID，TO0002/TO0005/TO0006 的�
 python main.py clean -o questions -t analysis
 ```
 
-问题模板使用稳定的 `template_id`：分析、演化和优化模板分别使用 `TA`、`TE`、`TO`
+问题模板使用稳定的 `template_id`：分析、预测和优化模板分别使用 `TA`、`TP`、`TO`
 前缀。每道具体问题使用独立的 `question_id`，格式为 `Q00000001`；同一个模板可以生成
 多道具体问题。
 
-### 4. 划分训练集和测试集
+### 4. 划分演化集和测试集
 
-默认按训练 60% / 测试 40% 划分，比例来自 `configs/dataset_split.yaml` 的 `train_ratio: 0.6`：
+演化集供 STN 更新知识库或工具库。分析、预测和优化三类问题分别划分为演化集和测试集。
+默认按演化集 60% / 测试集 40% 划分，比例来自 `configs/dataset_split.yaml` 的 `evolution_ratio: 0.6`：
 
 ```bash
 python main.py split \
@@ -327,30 +328,30 @@ python main.py split
 `configs/dataset_split.yaml` 配置：
 
 - `question_config`：问题列表和生成场景根目录所使用的问题配置。
-- `train_output_root`：训练集输出目录。
+- `evolution_output_root`：演化集输出目录。
 - `test_output_root`：测试集输出目录。
-- `template_output_root`：训练集和测试集共用的问题模板目录。
+- `template_output_root`：演化集和测试集共用的问题模板目录。
 - `seed`：可复现划分所使用的随机种子。
-- `train_ratio`：训练问题比例，默认 `0.6`。
+- `evolution_ratio`：分入演化集的问题比例，默认 `0.6`。
 
-`-r` 是 `--train-ratio` 的简写，可覆盖配置文件比例，必须在 `0` 和 `1` 之间。
+`-r` 是 `--evolution-ratio` 的简写，可覆盖配置文件比例，必须在 `0` 和 `1` 之间。
 `--scene-root` 可指定待划分的拓扑目录，例如 `generated/Geant2012`；场景和问题均从
-该目录读取，训练集、测试集和模板输出目录仍使用上述配置。
+该目录读取，演化集、测试集和模板输出目录仍使用上述配置。
 
-`train_output_root`、`test_output_root` 和 `template_output_root` 必须都不存在或为空。任一输出目录非空时，
+`evolution_output_root`、`test_output_root` 和 `template_output_root` 必须都不存在或为空。任一输出目录非空时，
 `split` 会在创建临时数据前直接停止，不会删除或覆盖已有数据集；需要先显式清空对应目录
 或在配置中改用新的输出路径。
 
-每个任务按实际使用的场景整体划分，同一场景的所有问题只能进入训练或测试中的一侧。
+每个任务按实际使用的场景整体划分，同一场景的所有问题只能进入演化或测试中的一侧。
 分类模板同时保持模板和标签配额；实体定位模板按模板配额划分，不把实体 ID 当作类别。
-analysis 默认目标为 125 题，证据充足时按默认比例分为训练 75 题、测试 50 题，
+analysis 默认目标为 125 题，证据充足时按默认比例分为演化 75 题、测试 50 题，
 每个分类标签各 3/2 题；证据过滤后实际数量可能更少。
 如果整组场景无法满足配额，明确报错，不通过拆分场景凑数。输出按
-`analysis/evolution/optimization` 分任务，每个任务目录包含该任务的问题列表和
+`analysis/prediction/optimization` 分任务，每个任务目录包含该任务的问题列表和
 `scenes/`；其中 `scenes/` 直接保存问题涉及的 `<scene_id>.jsonl` Twin，不创建场景子目录，
-也不复制原始输入、标签或其他文件。某个训练或测试分片中没有对应任务的问题时，不创建
+也不复制原始输入、标签或其他文件。某个演化或测试分片中没有对应任务的问题时，不创建
 该任务目录。三类任务模板只复制一份，集中保存在数据集根目录的 `question_template/` 中，
-不会在 `train/` 和 `test/` 下重复保存。
+不会在 `evolution/` 和 `test/` 下重复保存。
 
 默认配置输出到：
 
@@ -358,15 +359,15 @@ analysis 默认目标为 125 题，证据充足时按默认比例分为训练 75
 /home/STN-Runtime/datasets/STN_tasks/
 ├── question_template/
 │   ├── analysis.yaml
-│   ├── evolution.yaml
+│   ├── prediction.yaml
 │   └── optimization.yaml
-├── train/
+├── evolution/
 │   ├── analysis/
-│   ├── evolution/
+│   ├── prediction/
 │   └── optimization/
 └── test/
     ├── analysis/
-    ├── evolution/
+    ├── prediction/
     └── optimization/
 ```
 
@@ -410,7 +411,7 @@ python main.py clean -o twin
 ```
 
 该命令保留 `origin/input` 中的原始场景输入，删除 origin Twin 和标签、全部
-`evo/input`、`evo/scenes`、`opt/input` 与 `opt/scenes`，并删除所有问题列表。
+`predict/input`、`predict/scenes`、`opt/input` 与 `opt/scenes`，并删除所有问题列表。
 使用其他问题配置时可增加 `-c <question_config>`。
 Twin 和问题清理默认遍历 `generated/` 下全部拓扑，包括只剩派生输入、Twin 或问题文件的目录。
 只清理一个拓扑时使用 `--scene-root`，例如：
@@ -424,18 +425,18 @@ python main.py clean -o questions --scene-root generated/Geant2012
 
 ```bash
 python main.py clean -o twin -t origin
-python main.py clean -o twin -t evolution
+python main.py clean -o twin -t prediction
 python main.py clean -o twin -t optimization
 ```
 
 - `clean -o twin -t origin`：保留 `origin/input` 原始输入，删除 origin Twin、标签和 analysis
   问题。
-- `clean -o twin -t evolution`：删除全部 `evo/input`、`evo/scenes` 和 evolution 问题，不影响
+- `clean -o twin -t prediction`：删除全部 `predict/input`、`predict/scenes` 和 prediction 问题，不影响
   origin 和 opt。
 - `clean -o twin -t optimization`：删除全部 `opt/input`、`opt/scenes` 和 optimization 问题，
-  不影响 origin 和 evo。优化输入是从 origin 自动派生的，重新生成 Twin 时会重新构造。
+  不影响 origin 和 predict。优化输入是从 origin 自动派生的，重新生成 Twin 时会重新构造。
 
-三个分组相互独立；清理 origin 不会自动删除已有 evolution，清理 evolution 也不会删除
+三个分组相互独立；清理 origin 不会自动删除已有 prediction，清理 prediction 也不会删除
 origin。
 
 只清理问题：
@@ -444,18 +445,18 @@ origin。
 python main.py clean -o questions
 ```
 
-该命令只删除分析、演化和优化问题列表，以及兼容旧目录时发现的局部问题文件，
+该命令只删除分析、预测和优化问题列表，以及兼容旧目录时发现的局部问题文件，
 不删除场景输入、Twin 或标签。
 
 也可以只清理一种问题：
 
 ```bash
 python main.py clean -o questions -t analysis
-python main.py clean -o questions -t evolution
+python main.py clean -o questions -t prediction
 python main.py clean -o questions -t optimization
 ```
 
-三个命令分别只删除 analysis、evolution 或 optimization 的问题列表，
+三个命令分别只删除 analysis、prediction 或 optimization 的问题列表，
 不会删除其他类型的问题，也不会删除任何场景输入、Twin 或标签。
 
 所有生成命令都不会自动调用这些清理操作；清理只能由上述显式命令触发。
@@ -509,13 +510,13 @@ generated/
 │   │   │       └── labels.jsonl
 │   │   └── scenes/
 │   │       └── <original_scene_id>.jsonl
-│   ├── evo/
-│   │   ├── evolution_questions.jsonl
+│   ├── predict/
+│   │   ├── prediction_questions.jsonl
 │   │   ├── input/
-│   │   │   └── <evolved_scene_id>/
+│   │   │   └── <predicted_scene_id>/
 │   │   │       └── 与原场景相同的输入文件及 labels.jsonl
 │   │   └── scenes/
-│   │       └── <evolved_scene_id>.jsonl
+│   │       └── <predicted_scene_id>.jsonl
 │   └── opt/
 │       ├── optimization_questions.jsonl
 │       ├── input/
@@ -527,14 +528,14 @@ generated/
 │           ├── <optimization_context_scene_id>.jsonl
 │           └── <optimization_candidate_scene_id>.jsonl
 └── Geant2012/
-    └── 与 Abilene 相同的 origin/、evo/、opt/ 结构
+    └── 与 Abilene 相同的 origin/、predict/、opt/ 结构
 ```
 
 普通场景生成始终写入 `origin/input`，`twin -t origin` 将 Twin 写入 `origin/scenes`。
-`twin -t evolution` 基于原场景创建新输入并分别写入 `evo/input` 和 `evo/scenes`；
+`twin -t prediction` 基于原场景创建新输入并分别写入 `predict/input` 和 `predict/scenes`；
 `twin -t optimization` 创建上下文和候选输入并写入 `opt/input` 与 `opt/scenes`。三个
-`scenes/` 目录都只保存以场景名命名的 Twin JSONL 文件。演化场景名末尾使用事件场景 ID，例如
-`example_id2001_York_t2s_evo_E00000001`。三个目录中的数字场景 ID 共用同一编号空间。
+`scenes/` 目录都只保存以场景名命名的 Twin JSONL 文件。预测场景名末尾使用事件场景 ID，例如
+`example_id2001_York_t2s_predict_E00000001`。三个目录中的数字场景 ID 共用同一编号空间。
 
 场景输入文件的作用：
 
@@ -695,14 +696,14 @@ generated/
 缺少观测、无有效发送样本或存在单向零交付矛盾时仍跳过。
 饱和证据使用 95% 阈值。拥塞模式和瓶颈定位还要求完整路径上的信道状态可判定，瓶颈
 位置必须唯一。所有检查只筛选候选，不修改仿真真值标签。
-必须通过比较两个 Twin 才能得到的演化问题标签，例如吞吐量、丢包数、时延或状态变化，
+必须通过比较两个 Twin 才能得到的预测问题标签，例如吞吐量、丢包数、时延或状态变化，
 不写入 `labels.jsonl`，
-而是在生成演化问题时按需计算。
+而是在生成预测问题时按需计算。
 
 若某类标签的场景数或答案分布不足以达到配置数量，生成器保留已生成的问题，并在命令行
 报告实际数量。
 
-全部分析候选以及执行证据校验的演化、优化候选在证据缺失、相互矛盾或不能支持唯一答案时
+全部分析候选以及执行证据校验的预测、优化候选在证据缺失、相互矛盾或不能支持唯一答案时
 直接跳过，不生成 `unknown` 答案来补足数量。存在真值标签不等同于观测证据充足。
 
 数据流状态为 `normal`（正常）、`congested`（拥塞）、`failed`（断连）。
@@ -714,20 +715,20 @@ generated/
 队列占用是仿真结束时的快照；丢包是本流的累计观测，共用队列中其他流的丢包不能代替
 本流丢包。无丢包流的正常/拥塞判断要求完整路径和同方向队列观测，证据缺失时跳过。
 
-问题文件默认按 `scenes_root` 和类别派生到 `origin/`、`evo/`、`opt/` 下，也可通过各类别
+问题文件默认按 `scenes_root` 和类别派生到 `origin/`、`predict/`、`opt/` 下，也可通过各类别
 的 `output_file` 显式指定。
 默认分析问题分别写入各网络的 `origin/analysis_questions.jsonl`，例如
 `generated/Abilene/origin/analysis_questions.jsonl` 和 `generated/Geant2012/origin/analysis_questions.jsonl`。
 
-演化问题列表分别写入各网络的 `evo/evolution_questions.jsonl`，优化问题写入
-`opt/optimization_questions.jsonl`。使用 `--scene-root` 时只处理该目录。每条演化记录除通用字段外，还包含：
+预测问题列表分别写入各网络的 `predict/prediction_questions.jsonl`，优化问题写入
+`opt/optimization_questions.jsonl`。使用 `--scene-root` 时只处理该目录。每条预测记录除通用字段外，还包含：
 
 - `original_scene_id`：变更前的原场景 ID。
-- `evolved_scene_id`：基于原场景生成的新场景 ID。
-- `scene_name`：为兼容通用问题读取逻辑，值与 `evolved_scene_id` 相同。
+- `predicted_scene_id`：基于原场景生成的新场景 ID。
+- `scene_name`：为兼容通用问题读取逻辑，值与 `predicted_scene_id` 相同。
 
 不再为每个场景单独写问题文件；每个网络的每种任务只保留一份问题列表。
-演化场景的 `input/<scene_id>/metadata.json` 会记录来源场景、事件场景 ID 和静态变更
+预测场景的 `input/<scene_id>/metadata.json` 会记录来源场景、事件场景 ID 和静态变更
 内容。所有问题类型都只在至少生成一道问题时创建 JSONL；问题列表为空时不会保留空文件。
 
 ## 配置说明
@@ -781,7 +782,7 @@ topology:
 - `seed`：问题实体选择的随机种子。
 - 顶层 `questions_per_template: 20`：统一设置每条模板期望生成的题数，三类任务共用，
   不配置模板编号或逐模板覆盖。分析分类题按模板声明的标签尽量均分，例如三分类为 7、7、6；
-  定位题每模板 20 题。当前 9 个分析模板共目标 180 题。演化状态题和吞吐量题
+  定位题每模板 20 题。当前 9 个分析模板共目标 180 题。预测状态题和吞吐量题
   使用相同的标签配额规则；证据或候选不足时实际数量可能更少，不用其他标签补满。
 - `template_file`：该类问题使用的模板文件。
 - `output_file`：可选的 JSONL 输出位置；省略时按场景根目录和类别派生。
@@ -789,8 +790,8 @@ topology:
 - `enabled`：是否启用对应的问题类别。
 
 问题生成阶段不会把模板复制到 `generated/`。运行 `split` 时，三类 `template_file` 才会
-分别复制为 `STN_tasks/question_template/analysis.yaml`、`evolution.yaml` 和
-`optimization.yaml`，供训练集和测试集共用。三类模板统一使用列表声明答案空间：
+分别复制为 `STN_tasks/question_template/analysis.yaml`、`prediction.yaml` 和
+`optimization.yaml`，供演化集和测试集共用。三类模板统一使用列表声明答案空间：
 标签答案写为 `answer: [normal, congested, failed]`；实体答案写为
 `answer: [node_id]`、`answer: [channel_id]` 或 `answer: [entity_id]`，表示返回相应类型的具体 ID。
 模板和生成数据都不接受不确定答案标签；无法确定唯一答案的样本不会写入问题列表。
@@ -800,17 +801,17 @@ topology:
 生成器用第一条问法（`form[0]`）填入场景参数，将具体题目写入 JSONL 的 `question` 字段。
 Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需单独初始化知识库。
 优化任务额外包含 `strategy`，其答案 ID 类型
-必须与策略一致。三类模板 ID 分别使用 `TA`、`TE`、
+必须与策略一致。三类模板 ID 分别使用 `TA`、`TP`、
 `TO` 前缀，后接四位数字。问题生成器根据模板 ID 选择对应生成规则。
 
-演化模板包含 `schema_version`、`question_type`、`events` 和 `templates`。
+预测模板包含 `schema_version`、`question_type`、`events` 和 `templates`。
 `events` 声明三类事件。每类事件分别询问流吞吐量、信道状态和流状态的变化，共 9 个模板。
 
 | 事件 | 流吞吐量变化 | 信道状态变化 | 数据流状态变化 |
 | --- | --- | --- | --- |
-| 节点故障 | TE0001 | TE0002 | TE0003 |
-| 信道故障 | TE0004 | TE0005 | TE0006 |
-| 数据流需求变为 X Mbps | TE0007 | TE0008 | TE0009 |
+| 节点故障 | TP0001 | TP0002 | TP0003 |
+| 信道故障 | TP0004 | TP0005 | TP0006 |
+| 数据流需求变为 X Mbps | TP0007 | TP0008 | TP0009 |
 
 状态题回答变化前后状态的转换，使用 `A_to_B`；状态相同时统一回答 `unchanged`，
 沿用分析题按答案标签均分配额。信道状态题比较 `normal` 和 `saturated`。
@@ -818,7 +819,7 @@ Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需�
 同一场景、模板和目标组合不重复出题。
 数据流状态题比较正常与拥塞之间的转换，节点或信道故障还可使流从正常或拥塞变为断连。
 各模板在 `answer` 中列出适用的变化和 `unchanged`。
-事件实体和目标在原始 Twin 中需要有状态证据；目标在演化后 Twin 中的状态也必须能由
+事件实体和目标在原始 Twin 中需要有状态证据；目标在预测 Twin 中的事件后状态也必须能由
 可观测属性推导且与标签一致。状态题可查询事件实体自身，也可查询其他对象。
 吞吐量题比较同一目标流在变化前后的吞吐量，答案为 `increase/unchanged/decrease`。
 相对原始吞吐量变化在 ±3% 以内（含边界）为 `unchanged`；原吞吐量为零时，仅新值仍为零
@@ -865,14 +866,14 @@ Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需�
 存在唯一最优。TO0008 还要求最低延迟候选的聚合丢包率不能比另一个修复候选高出
 `delay_packet_loss_rate_tolerance`。
 
-演化类的 `options.scenes_per_event` 使用一个正整数控制每类事件生成多少个场景；例如设置
-为 `3` 时，每个拓扑最多生成 9 个演化场景。默认每类事件 `300` 个，每个拓扑最多
+预测类的 `options.scenes_per_event` 使用一个正整数控制每类事件生成多少个场景；例如设置
+为 `3` 时，每个拓扑最多生成 9 个预测场景。默认每类事件 `300` 个，每个拓扑最多
 900 个场景，三个目标模板共享同类事件的 Twin。该区域还可配置
 `load_change_multiplier_range` 倍率范围，以及优先选择事件相关目标的概率。三类事件独立抽取 origin。
 同类事件优先使用派生次数较少的候选 origin。复用同一个 origin 时，故障可改选其他节点或信道，
 需求变化可改选其他流或设置不同的 Mbps 值。
 对于两个不同的数据流，共用同方向信道的流视为相关目标。
-当前实现分析类、这 9 个演化模板，以及 TO0001 至 TO0009 九个优化模板的场景与问题生成。
+当前实现分析类、这 9 个预测模板，以及 TO0001 至 TO0009 九个优化模板的场景与问题生成。
 
 ## 常用选项
 
@@ -882,7 +883,7 @@ Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需�
 - `--progress-interval <秒>`：设置 ns-3 仿真进度报告间隔，`0` 表示关闭。
 - `--no-build`：直接使用已有 ns-3 构建，跳过所有编译步骤。
 - `--continue-on-error`：单个场景失败后继续处理其他场景。
-- `--dry-run`：只打印将执行的 ns-3 命令。`twin -t evolution` 和
+- `--dry-run`：只打印将执行的 ns-3 命令。`twin -t prediction` 和
   `twin -t optimization` 会创建派生场景，因此不支持该选项。
 - `--scene-root <路径>`：`twin`、`questions` 和 `split` 可用，用于切换拓扑目录；
   所有 `clean` 命令同样支持。`twin`、`questions` 和 `clean` 默认处理 `generated/` 下全部网络
@@ -891,19 +892,19 @@ Runtime 直接加载 `form` 和回答格式，以空辅助知识开始，无需�
   数据集输出位置保持配置值。
 
 `--scale` 会传给 ns-3 的 `scaleFactor`；直接运行 `TwinGenerate` 时默认值也为 `5`。
-例如 `python main.py twin -t origin -s 5 --threads 4`。原始场景与用于比较的演化、优化
+例如 `python main.py twin -t origin -s 5 --threads 4`。原始场景与用于比较的预测、优化
 场景应使用相同的缩放倍数。
 `scaleFactor` 会按相同比例缩小仿真中的信道容量、流量需求和队列包数。Twin 中的速率会
 恢复到原网络口径，`queue_size_packets` 也仍表示原网络的队列容量；队列当前包数按队列
 占用比例恢复。队列至少保留一个仿真包。
 
-`twin -t evolution` 和 `twin -t optimization` 不支持 `--stop-time`。变更前后或不同候选
+`twin -t prediction` 和 `twin -t optimization` 不支持 `--stop-time`。变更前后或不同候选
 Twin 必须使用相同的场景仿真时长，才能直接比较吞吐量、丢包数和平均时延。
 
 ## 当前约定
 
 - 运行时事件功能当前处于禁用状态。场景表示一个固定网络状态，ns-3 不会在仿真途中注入事件。
-- `twin -t evolution` 构造变更前和变更后的独立场景；演化问题命令只比较已经生成的两个 Twin。
+- `twin -t prediction` 构造变更前和变更后的独立场景；预测问题命令只比较已经生成的两个 Twin。
 - `twin -t optimization` 为每个问题构造一个上下文场景和多个单动作候选场景；优化问题
   命令用候选场景计算标签，只把上下文 Twin 暴露给答题端。
 - 每个场景生成一个 `scenes/<scene_id>.jsonl` Twin 和一个

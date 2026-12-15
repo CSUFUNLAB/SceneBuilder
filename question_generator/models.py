@@ -8,19 +8,19 @@ from typing import Any
 _PLACEHOLDER_PATTERN = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\$")
 
 
-EVOLUTION_EVENT_SEMANTICS = {
+PREDICTION_EVENT_SEMANTICS = {
     "node_failure": ("node", "failure"),
     "channel_failure": ("channel", "failure"),
     "flow_load_change": ("data_flow", "load_change"),
 }
 
 
-def evolution_event_semantics(event_type_id: str) -> tuple[str, str]:
+def prediction_event_semantics(event_type_id: str) -> tuple[str, str]:
     try:
-        return EVOLUTION_EVENT_SEMANTICS[event_type_id]
+        return PREDICTION_EVENT_SEMANTICS[event_type_id]
     except KeyError as exc:
         raise ValueError(
-            f"Unsupported evolution event type: {event_type_id}"
+            f"Unsupported prediction event type: {event_type_id}"
         ) from exc
 
 
@@ -51,14 +51,14 @@ class QuestionTemplate:
 
 
 @dataclass(frozen=True)
-class EvolutionEventType:
+class PredictionEventType:
     event_type_id: str
     entity_type: str
     description: str
 
     @property
     def change(self) -> str:
-        return evolution_event_semantics(self.event_type_id)[1]
+        return prediction_event_semantics(self.event_type_id)[1]
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ class OptimizationStrategy:
 class QuestionTemplateBundle:
     category: str
     templates: tuple[QuestionTemplate, ...]
-    event_types: tuple[EvolutionEventType, ...] = ()
+    event_types: tuple[PredictionEventType, ...] = ()
     optimization_strategies: tuple[OptimizationStrategy, ...] = ()
 
 
@@ -91,7 +91,7 @@ class GeneratedQuestion:
     label: str
     scene_name: str
     original_scene_id: str | None = None
-    evolved_scene_id: str | None = None
+    predicted_scene_id: str | None = None
     evidence: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -105,8 +105,8 @@ class GeneratedQuestion:
         }
         if self.original_scene_id is not None:
             value["original_scene_id"] = self.original_scene_id
-        if self.evolved_scene_id is not None:
-            value["evolved_scene_id"] = self.evolved_scene_id
+        if self.predicted_scene_id is not None:
+            value["predicted_scene_id"] = self.predicted_scene_id
         if self.evidence is not None:
             value["evidence"] = dict(self.evidence)
         return value

@@ -17,7 +17,7 @@ from typing import Any, Callable
 from .config import CategoryConfig, QuestionGeneratorConfig, load_config
 from .evidence import SATURATION_THRESHOLD, _complete_flow_path, channel_directional_throughputs, infer_entity_state
 from .models import (
-    EvolutionEventType,
+    PredictionEventType,
     GeneratedQuestion,
     GenerationCount,
     QuestionTemplate,
@@ -32,9 +32,9 @@ from .scene import EntityRecord, SceneData
 from .templates import load_template_bundle
 
 
-DERIVATION_KIND = "evolution"
+DERIVATION_KIND = "prediction"
 ORIGINAL_SCENES_DIR_NAME = "origin"
-EVOLUTION_SCENES_DIR_NAME = "evo"
+PREDICTION_SCENES_DIR_NAME = "predict"
 SCENES_DIR_NAME = "scenes"
 INPUT_DIR_NAME = "input"
 THROUGHPUT_UNCHANGED_RELATIVE_TOLERANCE = 0.03
@@ -55,7 +55,7 @@ SCENE_INPUT_FILES = (
 
 
 @dataclass(frozen=True)
-class EvolutionQuestionRule:
+class PredictionQuestionRule:
     event_type_id: str
     target_entity_type: str
     comparison_kind: str
@@ -63,15 +63,15 @@ class EvolutionQuestionRule:
 
 
 _QUESTION_RULES = {
-    "TE0001": EvolutionQuestionRule("node_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0002": EvolutionQuestionRule("node_failure", "channel", "state_prediction"),
-    "TE0003": EvolutionQuestionRule("node_failure", "data_flow", "state_prediction"),
-    "TE0004": EvolutionQuestionRule("channel_failure", "data_flow", "numeric", "throughput_mbps"),
-    "TE0005": EvolutionQuestionRule("channel_failure", "channel", "state_prediction"),
-    "TE0006": EvolutionQuestionRule("channel_failure", "data_flow", "state_prediction"),
-    "TE0007": EvolutionQuestionRule("flow_load_change", "data_flow", "numeric", "throughput_mbps"),
-    "TE0008": EvolutionQuestionRule("flow_load_change", "channel", "state_prediction"),
-    "TE0009": EvolutionQuestionRule("flow_load_change", "data_flow", "state_prediction"),
+    "TP0001": PredictionQuestionRule("node_failure", "data_flow", "numeric", "throughput_mbps"),
+    "TP0002": PredictionQuestionRule("node_failure", "channel", "state_prediction"),
+    "TP0003": PredictionQuestionRule("node_failure", "data_flow", "state_prediction"),
+    "TP0004": PredictionQuestionRule("channel_failure", "data_flow", "numeric", "throughput_mbps"),
+    "TP0005": PredictionQuestionRule("channel_failure", "channel", "state_prediction"),
+    "TP0006": PredictionQuestionRule("channel_failure", "data_flow", "state_prediction"),
+    "TP0007": PredictionQuestionRule("flow_load_change", "data_flow", "numeric", "throughput_mbps"),
+    "TP0008": PredictionQuestionRule("flow_load_change", "channel", "state_prediction"),
+    "TP0009": PredictionQuestionRule("flow_load_change", "data_flow", "state_prediction"),
 }
 
 
@@ -81,7 +81,7 @@ _ENTITY_STATE_VALUES = {
 }
 
 
-def _state_transition_answers(rule: EvolutionQuestionRule) -> tuple[str, ...]:
+def _state_transition_answers(rule: PredictionQuestionRule) -> tuple[str, ...]:
     if rule.target_entity_type != "data_flow":
         return ("normal_to_saturated", "saturated_to_normal", "unchanged")
     if rule.event_type_id == "flow_load_change":
@@ -93,7 +93,7 @@ def _state_transition_answers(rule: EvolutionQuestionRule) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
-class EvolutionSourceScene:
+class PredictionSourceScene:
     scene_dir: Path
     twin_file: Path
     nodes: tuple[dict[str, str], ...]
@@ -106,36 +106,36 @@ class EvolutionSourceScene:
 
 
 @dataclass(frozen=True)
-class EvolutionPlan:
+class PredictionPlan:
     event_scenario_id: str
     event_type: str
     original_scene_id: str
-    evolved_scene_id: str
+    predicted_scene_id: str
     original_scene_file: Path
-    evolved_scene_file: Path
-    evolved_input_dir: Path
+    predicted_scene_file: Path
+    predicted_input_dir: Path
     event: dict[str, Any]
 
     @property
-    def evolved_scene_dir(self) -> Path:
-        return self.evolved_input_dir
+    def predicted_scene_dir(self) -> Path:
+        return self.predicted_input_dir
 
 
 @dataclass(frozen=True)
-class EvolutionPreparation:
+class PredictionPreparation:
     config: QuestionGeneratorConfig
     category: CategoryConfig
     scenes_root: Path
     source_scene_count: int
-    plans: tuple[EvolutionPlan, ...]
+    plans: tuple[PredictionPlan, ...]
 
 
-def prepare_evolution_scenes(
+def prepare_prediction_scenes(
     config_path: str | Path,
     *,
     scenes_root: str | Path | None = None,
     progress: Callable[[str], None] | None = None,
-) -> EvolutionPreparation:
+) -> PredictionPreparation:
     started_at = time.monotonic()
     last_report_at = started_at
 
@@ -146,16 +146,16 @@ def prepare_evolution_scenes(
         now = time.monotonic()
         if force or now - last_report_at >= 5.0:
             progress(
-                f"[evolution prepare] {message} | elapsed={now - started_at:.1f}s"
+                f"[prediction prepare] {message} | elapsed={now - started_at:.1f}s"
             )
             last_report_at = now
 
     report("Loading configuration and question templates")
     config = load_config(config_path, scenes_root=scenes_root)
-    category = config.categories["evolution"]
+    category = config.categories["prediction"]
     template_bundle = load_template_bundle(
         category.template_file,
-        "evolution",
+        "prediction",
     )
     _validate_templates(
         list(template_bundle.templates),
@@ -164,7 +164,7 @@ def prepare_evolution_scenes(
     root = config.scenes_root
     if not root.is_dir():
         raise ValueError(f"scenes_root is not a directory: {root}")
-    _ensure_evolution_outputs_absent(root, category)
+    _ensure_prediction_outputs_absent(root, category)
 
     original_input_root = (
         root / ORIGINAL_SCENES_DIR_NAME / INPUT_DIR_NAME
@@ -172,11 +172,11 @@ def prepare_evolution_scenes(
     original_scenes_root = (
         root / ORIGINAL_SCENES_DIR_NAME / SCENES_DIR_NAME
     )
-    evolution_input_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / INPUT_DIR_NAME
+    prediction_input_root = (
+        root / PREDICTION_SCENES_DIR_NAME / INPUT_DIR_NAME
     )
-    evolution_scenes_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / SCENES_DIR_NAME
+    prediction_scenes_root = (
+        root / PREDICTION_SCENES_DIR_NAME / SCENES_DIR_NAME
     )
     report(f"Scanning origin scenes: {original_input_root}")
     metadata_files = sorted(original_input_root.glob("*/metadata.json"))
@@ -188,7 +188,7 @@ def prepare_evolution_scenes(
             force=False,
         )
         if (
-            not _is_evolution_scene(path)
+            not _is_prediction_scene(path)
             and (original_scenes_root / f"{path.name}.jsonl").is_file()
             and (path / "labels.jsonl").is_file()
         ):
@@ -198,16 +198,16 @@ def prepare_evolution_scenes(
         f"complete={len(source_directories)} | "
         f"skipped={len(metadata_files) - len(source_directories)}"
     )
-    eligible_sources: list[EvolutionSourceScene] = []
-    options = _evolution_options(category)
+    eligible_sources: list[PredictionSourceScene] = []
+    options = _prediction_options(category)
     scenes_per_event = int(options["scenes_per_event"])
     saturated_count = round(scenes_per_event * float(options["load_change_saturated_flow_ratio"]))
     relief_count = 0
     for template in template_bundle.templates:
-        if template.template_id == "TE0008":
+        if template.template_id == "TP0008":
             quotas = dict(_target_counts(template, category.questions_per_template))
             relief_count = min(saturated_count, quotas.get(CHANNEL_RELIEF, 0))
-    relief_candidates: list[tuple[int, float, EvolutionSourceScene, dict[str, Any]]] = []
+    relief_candidates: list[tuple[int, float, PredictionSourceScene, dict[str, Any]]] = []
     fault_pools = {
         spec.entity_type: {preference: {} for preference in FAULT_PREFERENCES}
         for spec in template_bundle.event_types if spec.entity_type in {"node", "channel"}
@@ -238,15 +238,15 @@ def prepare_evolution_scenes(
     report(f"Loaded {len(source_directories)} source scenes | eligible={len(eligible_sources)}")
     if not source_directories:
         raise ValueError(
-            "Evolution generation requires at least one origin scene with "
+            "Prediction generation requires at least one origin scene with "
             "complete twin.jsonl and labels.jsonl outputs; run "
             "'python main.py twin -t origin' first"
         )
-    evolution_input_root.mkdir(parents=True, exist_ok=True)
-    evolution_scenes_root.mkdir(parents=True, exist_ok=True)
+    prediction_input_root.mkdir(parents=True, exist_ok=True)
+    prediction_scenes_root.mkdir(parents=True, exist_ok=True)
 
     rng = random.Random(config.seed)
-    plans: list[EvolutionPlan] = []
+    plans: list[PredictionPlan] = []
     report(
         f"Preparing derived inputs: {len(template_bundle.event_types)} change types "
         f"x up to {scenes_per_event} scenes | allocating scene IDs"
@@ -326,50 +326,50 @@ def prepare_evolution_scenes(
             used_changes[source.scene_dir].add((event["entity_id"], event.get("after_demand_mbps")))
             serial += 1
             event_scenario_id = f"E{serial:08d}"
-            evolved_scene_numeric_id = next_scene_numeric_id
+            predicted_scene_numeric_id = next_scene_numeric_id
             next_scene_numeric_id += 1
-            evolved_scene_id = _evolved_scene_name(
+            predicted_scene_id = _predicted_scene_name(
                 source.scene_dir.name,
-                evolved_scene_numeric_id,
+                predicted_scene_numeric_id,
                 scene_id_width,
                 event_scenario_id,
             )
-            evolved_scene_dir = evolution_input_root / evolved_scene_id
-            if evolved_scene_dir.exists():
+            predicted_scene_dir = prediction_input_root / predicted_scene_id
+            if predicted_scene_dir.exists():
                 raise ValueError(
-                    f"Refusing to overwrite unrecognized scene directory: {evolved_scene_dir}"
+                    f"Refusing to overwrite unrecognized scene directory: {predicted_scene_dir}"
                 )
             report(
                 f"Preparing {event_type}: {len(plans) - event_plan_start}/{scenes_per_event} complete "
-                f"| writing {evolved_scene_id}",
+                f"| writing {predicted_scene_id}",
                 force=False,
             )
             try:
-                _create_evolved_scene(
+                _create_predicted_scene(
                     source,
-                    evolved_scene_dir,
-                    evolved_scene_id,
-                    evolved_scene_numeric_id,
+                    predicted_scene_dir,
+                    predicted_scene_id,
+                    predicted_scene_numeric_id,
                     event_scenario_id,
                     event_type,
                     event,
                 )
             except Exception:
-                if evolved_scene_dir.is_dir():
-                    shutil.rmtree(evolved_scene_dir)
+                if predicted_scene_dir.is_dir():
+                    shutil.rmtree(predicted_scene_dir)
                 raise
             plans.append(
-                EvolutionPlan(
+                PredictionPlan(
                     event_scenario_id=event_scenario_id,
                     event_type=event_type,
                     original_scene_id=source.scene_dir.name,
-                    evolved_scene_id=evolved_scene_id,
+                    predicted_scene_id=predicted_scene_id,
                     original_scene_file=source.twin_file,
-                    evolved_scene_file=(
-                        evolution_scenes_root
-                        / f"{evolved_scene_id}.jsonl"
+                    predicted_scene_file=(
+                        prediction_scenes_root
+                        / f"{predicted_scene_id}.jsonl"
                     ),
-                    evolved_input_dir=evolved_scene_dir,
+                    predicted_input_dir=predicted_scene_dir,
                     event=event,
                 )
             )
@@ -379,7 +379,7 @@ def prepare_evolution_scenes(
         )
 
     report(f"Preparation complete: {len(plans)} scene(s)")
-    return EvolutionPreparation(
+    return PredictionPreparation(
         config=config,
         category=category,
         scenes_root=root,
@@ -388,38 +388,38 @@ def prepare_evolution_scenes(
     )
 
 
-def generate_evolution_questions(
+def generate_prediction_questions(
     config_path: str | Path,
     *,
     scenes_root: str | Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> QuestionGenerationResult:
     config = load_config(config_path, scenes_root=scenes_root)
-    category = config.categories["evolution"]
+    category = config.categories["prediction"]
     root = config.scenes_root
     ensure_question_outputs_absent(category)
     template_bundle = load_template_bundle(
         category.template_file,
-        "evolution",
+        "prediction",
     )
     templates = list(template_bundle.templates)
     _validate_templates(templates, template_bundle.event_types)
-    plans = _load_evolution_plans(
+    plans = _load_prediction_plans(
         root, template_bundle.event_types, progress=progress
     )
     if not plans:
         raise ValueError(
-            "No completed evolution scene pairs are available; run "
-            "'python main.py twin -t evolution' first"
+            "No completed prediction scene pairs are available; run "
+            "'python main.py twin -t prediction' first"
         )
     questions: list[GeneratedQuestion] = []
     generated_by_target: dict[tuple[str, str], int] = {}
     rng = random.Random(config.seed)
     original_scene_cache: dict[Path, SceneData] = {}
-    evolved_scene_cache: dict[Path, SceneData] = {}
-    evolution_options = _evolution_options(category)
+    predicted_scene_cache: dict[Path, SceneData] = {}
+    prediction_options = _prediction_options(category)
     related_probability = float(
-        evolution_options["related_target_probability"]
+        prediction_options["related_target_probability"]
     )
     question_number = 1
     event_type_by_id = {
@@ -442,7 +442,7 @@ def generate_evolution_questions(
             rng.shuffle(shuffled_plans)
             selected_candidates: list[
                 tuple[
-                    EvolutionPlan,
+                    PredictionPlan,
                     dict[str, str],
                     bool,
                     str,
@@ -457,10 +457,10 @@ def generate_evolution_questions(
                     if before is None:
                         before = SceneData.from_jsonl(plan.original_scene_file)
                         original_scene_cache[plan.original_scene_file] = before
-                    after = evolved_scene_cache.get(plan.evolved_scene_file)
+                    after = predicted_scene_cache.get(plan.predicted_scene_file)
                     if after is None:
-                        after = SceneData.from_jsonl(plan.evolved_scene_file)
-                        evolved_scene_cache[plan.evolved_scene_file] = after
+                        after = SceneData.from_jsonl(plan.predicted_scene_file)
+                        predicted_scene_cache[plan.predicted_scene_file] = after
                     scene_candidates = _find_evidence_candidates(
                         before,
                         after,
@@ -534,13 +534,13 @@ def generate_evolution_questions(
             ) in selected_candidates:
                 question = GeneratedQuestion(
                     question_id=f"Q{question_number:08d}",
-                    question_type="evolution",
+                    question_type="prediction",
                     template_id=template.template_id,
                     question=template.render(replacements),
                     label=answer_label,
-                    scene_name=plan.evolved_scene_id,
+                    scene_name=plan.predicted_scene_id,
                     original_scene_id=plan.original_scene_id,
-                    evolved_scene_id=plan.evolved_scene_id,
+                    predicted_scene_id=plan.predicted_scene_id,
                     evidence=evidence,
                 )
                 question_number += 1
@@ -567,7 +567,7 @@ def generate_evolution_questions(
         )
     )
     category_result = CategoryRunResult(
-        category="evolution",
+        category="prediction",
         output_file=category.output_file,
         scene_output_files=(),
         generated_count=len(questions),
@@ -581,7 +581,7 @@ def generate_evolution_questions(
 
 def _validate_templates(
     templates: list[QuestionTemplate],
-    event_types: tuple[EvolutionEventType, ...],
+    event_types: tuple[PredictionEventType, ...],
 ) -> None:
     event_type_by_id = {
         event_type.event_type_id: event_type
@@ -616,16 +616,16 @@ def _validate_templates(
             )
 
 
-def _question_rule(template: QuestionTemplate) -> EvolutionQuestionRule:
+def _question_rule(template: QuestionTemplate) -> PredictionQuestionRule:
     try:
         return _QUESTION_RULES[template.template_id]
     except KeyError as exc:
         raise ValueError(
-            f"No evolution generation rule for {template.template_id}"
+            f"No prediction generation rule for {template.template_id}"
         ) from exc
 
 
-def _evolution_options(category: CategoryConfig) -> dict[str, object]:
+def _prediction_options(category: CategoryConfig) -> dict[str, object]:
     options: dict[str, object] = {
         "load_change_multiplier_range": (0.0, 3.0),
         "load_change_saturated_flow_ratio": 0.5,
@@ -640,19 +640,19 @@ def _evolution_options(category: CategoryConfig) -> dict[str, object]:
         or any(isinstance(value, bool) for value in raw_range)
     ):
         raise ValueError(
-            "evolution options.load_change_multiplier_range must contain two numbers"
+            "prediction options.load_change_multiplier_range must contain two numbers"
         )
     lower, upper = (_finite_number(value) for value in raw_range)
     if lower is None or upper is None or not 0 <= lower <= upper or lower == upper == 1:
         raise ValueError(
-            "evolution options.load_change_multiplier_range must allow "
+            "prediction options.load_change_multiplier_range must allow "
             "a non-negative demand change"
         )
     options["load_change_multiplier_range"] = (lower, upper)
     for name in ("related_target_probability", "load_change_saturated_flow_ratio"):
         probability = _finite_number(options[name])
         if probability is None or not 0 <= probability <= 1:
-            raise ValueError(f"evolution options.{name} must be in [0, 1]")
+            raise ValueError(f"prediction options.{name} must be in [0, 1]")
         options[name] = probability
     scenes_per_event = options["scenes_per_event"]
     if (
@@ -660,12 +660,12 @@ def _evolution_options(category: CategoryConfig) -> dict[str, object]:
         or not isinstance(scenes_per_event, int)
         or scenes_per_event <= 0
     ):
-        raise ValueError("evolution options.scenes_per_event must be a positive integer")
+        raise ValueError("prediction options.scenes_per_event must be a positive integer")
     return options
 
 
 def _channel_relief_events(
-    scene: SceneData, source: EvolutionSourceScene, multiplier_range: tuple[float, float],
+    scene: SceneData, source: PredictionSourceScene, multiplier_range: tuple[float, float],
 ) -> list[tuple[float, dict[str, Any]]]:
     lower, upper = multiplier_range
     if lower >= 1:
@@ -731,8 +731,8 @@ def _fault_event(entity_type: str, entity_id: str, preference: str | None = None
 
 
 def _select_event(
-    source: EvolutionSourceScene,
-    spec: EvolutionEventType,
+    source: PredictionSourceScene,
+    spec: PredictionEventType,
     rng: random.Random,
     options: dict[str, object],
     *,
@@ -786,8 +786,8 @@ def _select_event(
 
 
 def _change_placeholder(
-    rule: EvolutionQuestionRule,
-    event_type: EvolutionEventType,
+    rule: PredictionQuestionRule,
+    event_type: PredictionEventType,
 ) -> str:
     name = _entity_placeholder(event_type.entity_type)
     # Two objects of the same type need separate slots, even when their IDs match.
@@ -796,8 +796,8 @@ def _change_placeholder(
 
 def template_placeholder_names(
     template: QuestionTemplate,
-    rule: EvolutionQuestionRule,
-    event_type: EvolutionEventType,
+    rule: PredictionQuestionRule,
+    event_type: PredictionEventType,
 ) -> set[str]:
     names = {
         _change_placeholder(rule, event_type),
@@ -907,7 +907,7 @@ def _entity_placeholder(entity_type: str) -> str:
 def _load_source_scene(
     scene_dir: Path,
     twin: SceneData,
-) -> EvolutionSourceScene:
+) -> PredictionSourceScene:
     nodes, _ = _read_csv(scene_dir / "nodes.csv")
     channels, _ = _read_csv(scene_dir / "channels.csv")
     interfaces, _ = _read_csv(scene_dir / "interfaces.csv")
@@ -943,7 +943,7 @@ def _load_source_scene(
         or any(row.get("state") in {"disabled", "degraded"} for row in channels)
         or any(row.get("state") == "disabled" for row in interfaces)
     )
-    return EvolutionSourceScene(
+    return PredictionSourceScene(
         scene_dir=scene_dir,
         twin_file=twin.source_file,
         nodes=tuple(nodes),
@@ -956,11 +956,11 @@ def _load_source_scene(
     )
 
 
-def _create_evolved_scene(
-    source: EvolutionSourceScene,
+def _create_predicted_scene(
+    source: PredictionSourceScene,
     destination: Path,
-    evolved_scene_id: str,
-    evolved_scene_numeric_id: int,
+    predicted_scene_id: str,
+    predicted_scene_numeric_id: int,
     event_scenario_id: str,
     event_type: str,
     event: dict[str, Any],
@@ -1001,11 +1001,11 @@ def _create_evolved_scene(
     _write_csv(destination / "nodes.csv", node_fields, nodes)
     _write_csv(destination / "channels.csv", channel_fields, channels)
     _write_jsonl(destination / "traffic.jsonl", traffic)
-    _update_evolution_metadata(
+    _update_prediction_metadata(
         destination / "metadata.json",
         source.scene_dir.name,
-        evolved_scene_id,
-        evolved_scene_numeric_id,
+        predicted_scene_id,
+        predicted_scene_numeric_id,
         event_scenario_id,
         event_type,
         event,
@@ -1016,11 +1016,11 @@ def _create_evolved_scene(
     )
 
 
-def _update_evolution_metadata(
+def _update_prediction_metadata(
     path: Path,
     original_scene_id: str,
-    evolved_scene_id: str,
-    evolved_scene_numeric_id: int,
+    predicted_scene_id: str,
+    predicted_scene_numeric_id: int,
     event_scenario_id: str,
     event_type: str,
     event: dict[str, Any],
@@ -1031,12 +1031,12 @@ def _update_evolution_metadata(
 ) -> None:
     with path.open("r", encoding="utf-8-sig") as handle:
         metadata = json.load(handle)
-    metadata["scene_name"] = evolved_scene_id
-    metadata["scene_id"] = evolved_scene_numeric_id
+    metadata["scene_name"] = predicted_scene_id
+    metadata["scene_id"] = predicted_scene_numeric_id
     metadata["derivation"] = {
         "kind": DERIVATION_KIND,
         "original_scene_id": original_scene_id,
-        "evolved_scene_id": evolved_scene_id,
+        "predicted_scene_id": predicted_scene_id,
         "event_scenario_id": event_scenario_id,
         "event_type": event_type,
         "event": deepcopy(event),
@@ -1094,8 +1094,8 @@ def _find_evidence_candidates(
     before: SceneData,
     after: SceneData,
     template: QuestionTemplate,
-    rule: EvolutionQuestionRule,
-    event_type: EvolutionEventType,
+    rule: PredictionQuestionRule,
+    event_type: PredictionEventType,
     event: dict[str, Any],
     target_label: str,
 ) -> list[tuple[dict[str, str], bool, str, dict[str, Any] | None]]:
@@ -1156,7 +1156,7 @@ def _evidence_backed_entity_state(
 
 def _event_has_state_evidence(
     before: SceneData,
-    event_type: EvolutionEventType,
+    event_type: PredictionEventType,
     event: dict[str, Any],
 ) -> bool:
     # The event is a stated physical intervention chosen from source inputs.
@@ -1219,7 +1219,7 @@ def _target_is_related_to_event(
 def _evaluate_target(
     before: SceneData,
     after: SceneData,
-    rule: EvolutionQuestionRule,
+    rule: PredictionQuestionRule,
     target_id: str,
 ) -> str | None:
     target_entity_type = rule.target_entity_type
@@ -1361,7 +1361,7 @@ def _find_row(
     return matches[0]
 
 
-def _is_evolution_scene(scene_dir: Path) -> bool:
+def _is_prediction_scene(scene_dir: Path) -> bool:
     metadata_file = scene_dir / "metadata.json"
     if not metadata_file.is_file():
         return False
@@ -1377,26 +1377,26 @@ def _is_evolution_scene(scene_dir: Path) -> bool:
     )
 
 
-def _load_evolution_plans(
+def _load_prediction_plans(
     root: Path,
-    event_types: tuple[EvolutionEventType, ...],
+    event_types: tuple[PredictionEventType, ...],
     *,
     progress: Callable[[str], None] | None = None,
-) -> list[EvolutionPlan]:
-    evolution_input_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / INPUT_DIR_NAME
+) -> list[PredictionPlan]:
+    prediction_input_root = (
+        root / PREDICTION_SCENES_DIR_NAME / INPUT_DIR_NAME
     )
-    evolution_scenes_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / SCENES_DIR_NAME
+    prediction_scenes_root = (
+        root / PREDICTION_SCENES_DIR_NAME / SCENES_DIR_NAME
     )
     event_type_by_id = {
         event_type.event_type_id: event_type
         for event_type in event_types
     }
-    plans: list[EvolutionPlan] = []
+    plans: list[PredictionPlan] = []
     incomplete_count = 0
     for metadata_file in sorted(
-        evolution_input_root.glob("*/metadata.json")
+        prediction_input_root.glob("*/metadata.json")
     ):
         with metadata_file.open("r", encoding="utf-8-sig") as handle:
             metadata = json.load(handle)
@@ -1410,8 +1410,8 @@ def _load_evolution_plans(
         if not isinstance(event, dict):
             continue
         original_scene_id = str(derivation.get("original_scene_id", ""))
-        evolved_scene_id = str(
-            derivation.get("evolved_scene_id", metadata_file.parent.name)
+        predicted_scene_id = str(
+            derivation.get("predicted_scene_id", metadata_file.parent.name)
         )
         event_scenario_id = str(
             derivation.get("event_scenario_id", "")
@@ -1419,7 +1419,7 @@ def _load_evolution_plans(
         event_type = str(derivation.get("event_type", ""))
         if (
             not original_scene_id
-            or not evolved_scene_id
+            or not predicted_scene_id
             or not event_scenario_id
             or event_type not in event_type_by_id
         ):
@@ -1428,21 +1428,21 @@ def _load_evolution_plans(
         if (
             str(event.get("entity_type", ""))
             != event_spec.entity_type
-            or evolved_scene_id != metadata_file.parent.name
+            or predicted_scene_id != metadata_file.parent.name
         ):
             continue
         original_scene_file = (
             root / ORIGINAL_SCENES_DIR_NAME / SCENES_DIR_NAME
             / f"{original_scene_id}.jsonl"
         )
-        evolved_scene_file = evolution_scenes_root / f"{evolved_scene_id}.jsonl"
+        predicted_scene_file = prediction_scenes_root / f"{predicted_scene_id}.jsonl"
         # Input-side labels are published only after successful Twin generation.
         # A Twin file alone may still be in progress or left by an interrupted run.
         required_outputs = (
             original_scene_file,
             root / ORIGINAL_SCENES_DIR_NAME / INPUT_DIR_NAME
             / original_scene_id / "labels.jsonl",
-            evolved_scene_file,
+            predicted_scene_file,
             metadata_file.parent / "labels.jsonl",
         )
         if not all(path.is_file() for path in required_outputs):
@@ -1476,40 +1476,40 @@ def _load_evolution_plans(
                 raise ValueError(
                     f"{metadata_file}: {event_type} requires a changed demand "
                     "and consistent before/after demand values; "
-                    "clean and regenerate the evolution scenes"
+                    "clean and regenerate the prediction scenes"
                 )
         plans.append(
-            EvolutionPlan(
+            PredictionPlan(
                 event_scenario_id=event_scenario_id,
                 event_type=event_type,
                 original_scene_id=original_scene_id,
-                evolved_scene_id=evolved_scene_id,
+                predicted_scene_id=predicted_scene_id,
                 original_scene_file=original_scene_file,
-                evolved_scene_file=evolved_scene_file,
-                evolved_input_dir=metadata_file.parent,
+                predicted_scene_file=predicted_scene_file,
+                predicted_input_dir=metadata_file.parent,
                 event=dict(event),
             )
         )
     if progress is not None:
         progress(
-            f"Evolution scene pairs: using {len(plans)} complete pair(s); "
+            f"Prediction scene pairs: using {len(plans)} complete pair(s); "
             f"skipping {incomplete_count} incomplete pair(s)."
         )
     return plans
 
 
-def _ensure_evolution_outputs_absent(
+def _ensure_prediction_outputs_absent(
     root: Path,
     category: CategoryConfig,
 ) -> None:
-    evolution_input_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / INPUT_DIR_NAME
+    prediction_input_root = (
+        root / PREDICTION_SCENES_DIR_NAME / INPUT_DIR_NAME
     )
-    evolution_scenes_root = (
-        root / EVOLUTION_SCENES_DIR_NAME / SCENES_DIR_NAME
+    prediction_scenes_root = (
+        root / PREDICTION_SCENES_DIR_NAME / SCENES_DIR_NAME
     )
     candidates = [category.output_file]
-    for output_root in (evolution_input_root, evolution_scenes_root):
+    for output_root in (prediction_input_root, prediction_scenes_root):
         if output_root.is_dir():
             candidates.extend(output_root.iterdir())
         elif output_root.exists() or output_root.is_symlink():
@@ -1524,8 +1524,8 @@ def _ensure_evolution_outputs_absent(
     )
     if existing is not None:
         raise ValueError(
-            f"Evolution output already exists: {existing}; run "
-            "'python main.py clean -o twin -t evolution' first"
+            f"Prediction output already exists: {existing}; run "
+            "'python main.py clean -o twin -t prediction' first"
         )
 
 
@@ -1543,7 +1543,7 @@ def _next_scene_id(root: Path) -> tuple[int, int]:
     return (max(scene_ids, default=0) + 1, max([4, *widths]))
 
 
-def _evolved_scene_name(
+def _predicted_scene_name(
     original_scene_name: str,
     scene_numeric_id: int,
     scene_id_width: int,
@@ -1559,5 +1559,5 @@ def _evolved_scene_name(
         f"{match.group('prefix')}_"
         f"id{scene_numeric_id:0{scene_id_width}d}_"
         f"{match.group('suffix')}_"
-        f"evo_{event_scenario_id}"
+        f"predict_{event_scenario_id}"
     )

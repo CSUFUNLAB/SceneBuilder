@@ -6,10 +6,10 @@ from typing import Any
 import yaml
 
 
-QUESTION_CATEGORIES = ("analysis", "evolution", "optimization")
+QUESTION_CATEGORIES = ("analysis", "prediction", "optimization")
 QUESTION_DATASET_DIRS = {
     "analysis": "origin",
-    "evolution": "evo",
+    "prediction": "predict",
     "optimization": "opt",
 }
 

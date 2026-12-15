@@ -4,15 +4,15 @@ seed: 42
 scenes_root: ../generated/Abilene
 questions_per_template: 20
 
-# Question files default to scenes_root/<origin|evo|opt>/<type>_questions.jsonl.
+# Question files default to scenes_root/<origin|predict|opt>/<type>_questions.jsonl.
 # --scene-root switches both scene inputs and these question outputs.
 categories:
   analysis:
     enabled: true
     template_file: ../question_generator/templates/analysis.yaml
-  evolution:
+  prediction:
     enabled: false
-    template_file: ../question_generator/templates/evolution.yaml
+    template_file: ../question_generator/templates/prediction.yaml
     options:
       load_change_multiplier_range: [0.0, 3.0]
       load_change_saturated_flow_ratio: 0.5

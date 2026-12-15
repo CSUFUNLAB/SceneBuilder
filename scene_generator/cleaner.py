@@ -14,7 +14,7 @@ _SCENE_MARKER_FILES = {
     "interfaces.csv",
     "traffic.jsonl",
 }
-_SCENE_GROUP_DIR_NAMES = {"origin", "evo", "opt"}
+_SCENE_GROUP_DIR_NAMES = {"origin", "predict", "opt"}
 _SCENES_DIR_NAME = "scenes"
 _INPUT_DIR_NAME = "input"
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent

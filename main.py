@@ -53,11 +53,11 @@ PROGRESS_RE = re.compile(
 DISPLAY_REFRESH_INTERVAL = 5.0
 OUTPUT_LOCK = Lock()
 LEGACY_RUNTIME_EVENTS_ENABLED = False
-QUESTION_CATEGORIES = ("analysis", "evolution", "optimization")
-TWIN_TYPES = ("origin", "evo", "opt")
+QUESTION_CATEGORIES = ("analysis", "prediction", "optimization")
+TWIN_TYPES = ("origin", "predict", "opt")
 QUESTION_CATEGORY_BY_TWIN_TYPE = {
     "origin": "analysis",
-    "evo": "evolution",
+    "predict": "prediction",
     "opt": "optimization",
 }
 TWIN_TYPE_BY_QUESTION_CATEGORY = {
@@ -66,7 +66,7 @@ TWIN_TYPE_BY_QUESTION_CATEGORY = {
 }
 TWIN_COMMAND_TYPE_BY_TYPE = {
     "origin": "origin",
-    "evo": "evolution",
+    "predict": "prediction",
     "opt": "optimization",
 }
 TWIN_COMMAND_TYPES = tuple(TWIN_COMMAND_TYPE_BY_TYPE.values())
@@ -83,21 +83,21 @@ def _load_project_dependencies() -> None:
     global QuestionGenerationResult
     global clean_question_outputs
     global ensure_question_outputs_absent
-    global generate_evolution_questions
+    global generate_prediction_questions
     global generate_optimization_questions
     global generate_questions
     global generate_scenes
     global load_question_config
     global load_scene_config
-    global prepare_evolution_scenes
+    global prepare_prediction_scenes
     global prepare_optimization_scenes
     global reset_output_root
     global split_generated_dataset
 
     from question_generator.config import load_config as load_question_config
-    from question_generator.evolution_workflow import (
-        generate_evolution_questions,
-        prepare_evolution_scenes,
+    from question_generator.prediction_workflow import (
+        generate_prediction_questions,
+        prepare_prediction_scenes,
     )
     from question_generator.optimization_workflow import (
         generate_optimization_questions,
@@ -183,7 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     twin_parser = subparsers.add_parser(
         "twin",
-        help="Generate origin, evolution, or optimization Twins",
+        help="Generate origin, prediction, or optimization Twins",
     )
     twin_parser.add_argument(
         "-t",
@@ -239,7 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
         "split",
         help=(
             "Split generated questions by scene into task-specific "
-            "training and test datasets"
+            "evolution and test datasets"
         ),
     )
     split_parser.add_argument(
@@ -251,10 +251,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     split_parser.add_argument(
         "-r",
-        "--train-ratio",
+        "--evolution-ratio",
         type=float,
         default=None,
-        help="Override train_ratio from the split config (default 0.6). Must be in (0, 1).",
+        help="Override evolution_ratio from the split config (default 0.6). Must be in (0, 1).",
     )
     split_parser.add_argument(
         "--scene-root",
@@ -282,8 +282,8 @@ def build_parser() -> argparse.ArgumentParser:
             dict.fromkeys((*TWIN_COMMAND_TYPES, *QUESTION_CATEGORIES))
         ),
         help=(
-            "For '-o twin', select origin/evolution/optimization; for "
-            "'-o questions', select analysis/evolution/optimization. "
+            "For '-o twin', select origin/prediction/optimization; for "
+            "'-o questions', select analysis/prediction/optimization. "
             "Omit to clean every type of the selected object."
         ),
     )
@@ -1515,7 +1515,7 @@ def _clean_twin_layer(
                         removed.append(legacy_twin_root)
 
     for derived_group in (
-        group for group in ("evo", "opt") if group in selected_groups
+        group for group in ("predict", "opt") if group in selected_groups
     ):
         for derived_root in (
             _group_input_root(scenes_root, derived_group),
@@ -1624,39 +1624,39 @@ def _generate_twins_for_root(
             twin_output_root=origin_scenes_root,
         )
         return result
-    if twin_type == "evo":
+    if twin_type == "predict":
         if args.dry_run:
             raise ValueError(
-                "Evolution Twin generation does not support --dry-run "
+                "Prediction Twin generation does not support --dry-run "
                 "because it creates derived scene directories"
             )
         if args.stop_time != 0:
             raise ValueError(
-                "Evolution Twin generation does not support --stop-time; "
-                "original and evolved Twins must use the same duration"
+                "Prediction Twin generation does not support --stop-time; "
+                "original and predicted Twins must use the same duration"
             )
-        preparation = prepare_evolution_scenes(
+        preparation = prepare_prediction_scenes(
             args.question_config,
             scenes_root=scenes_root,
             progress=lambda message: print(message, flush=True),
         )
         if not preparation.plans:
             raise ValueError(
-                "No evolution scenes could be generated from the "
+                "No prediction scenes could be generated from the "
                 "available origin scenes"
             )
         print(
-            f"Prepared {len(preparation.plans)} evolution scene(s); "
+            f"Prepared {len(preparation.plans)} prediction scene(s); "
             f"starting Twin generation with up to {args.threads} worker(s).",
             flush=True,
         )
         result = _run_twin_stage(
             args,
-            _group_input_root(scenes_root, "evo"),
-            [plan.evolved_scene_dir for plan in preparation.plans],
+            _group_input_root(scenes_root, "predict"),
+            [plan.predicted_scene_dir for plan in preparation.plans],
             twin_output_root=_group_scenes_root(
                 scenes_root,
-                "evo",
+                "predict",
             ),
         )
         return result
@@ -1719,8 +1719,8 @@ def _generate_questions_for_root(
             ],
             question_type="analysis",
         )
-    if args.question_type == "evolution":
-        return generate_evolution_questions(
+    if args.question_type == "prediction":
+        return generate_prediction_questions(
             args.question_config,
             scenes_root=scenes_root,
             progress=lambda message: print(message, flush=True),
@@ -1768,7 +1768,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 and args.clean_type not in TWIN_COMMAND_TYPES
             ):
                 raise ValueError(
-                    "'clean -o twin -t' accepts only origin, evolution, "
+                    "'clean -o twin -t' accepts only origin, prediction, "
                     "or optimization"
                 )
             if (
@@ -1778,7 +1778,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ):
                 raise ValueError(
                     "'clean -o questions -t' accepts only analysis, "
-                    "evolution, or optimization"
+                    "prediction, or optimization"
                 )
             if (
                 args.clean_object is None
@@ -1867,22 +1867,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "split":
             result = split_generated_dataset(
                 args.dataset_split_config,
-                train_ratio=args.train_ratio,
+                evolution_ratio=args.evolution_ratio,
                 scenes_root=_resolve_project_path(args.scene_root) if args.scene_root else None,
             )
             print(
-                f"Dataset split complete: train_ratio={result.train_ratio:g}"
+                f"Dataset split complete: evolution_ratio={result.evolution_ratio:g}"
             )
-            print(f"Train output: {result.train_output_root}")
+            print(f"Evolution output: {result.evolution_output_root}")
             print(f"Test output: {result.test_output_root}")
             print(f"Question templates: {result.template_output_root}")
             for task in result.tasks:
                 print(
                     f"{task.task_type}: "
                     f"{task.source_questions} source question(s), "
-                    f"{task.train_questions} train / "
+                    f"{task.evolution_questions} evolution / "
                     f"{task.test_questions} test, "
-                    f"{task.train_scenes} train scene(s) / "
+                    f"{task.evolution_scenes} evolution scene(s) / "
                     f"{task.test_scenes} test scene(s)"
                 )
             return 0

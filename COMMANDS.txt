@@ -16,13 +16,13 @@ python main.py scenes -c configs/scenes/Geant.yaml
 # Twin：不传 --scene-root，默认处理 generated/ 下全部已有网络
 # 同时支持直接位于 generated/origin/input/ 的原始场景
 python main.py twin -t origin --threads 14 --scale 10
-python main.py twin -t evolution --threads 14 -s 10
+python main.py twin -t prediction --threads 14 -s 10
 python main.py twin -t optimization --threads 4 -s 5
 # 如需只处理某个网络，在相应 twin 命令末尾添加 --scene-root generated/Geant2012
 
 # 问题生成：默认处理 generated/ 下全部具有对应场景输入的网络，分别保存问题文件
 python main.py questions -t analysis
-python main.py questions -t evolution
+python main.py questions -t prediction
 python main.py questions -t optimization
 # 只为某个网络生成问题时，在相应命令末尾添加 --scene-root generated/Geant2012
 
@@ -35,10 +35,10 @@ python main.py split --scene-root generated/Geant2012 -r 0.8
 
 # 清理：默认处理 generated/ 下全部拓扑（含直接位于 generated/origin/ 等目录的产物）
 python main.py clean -o questions -t analysis
-python main.py clean -o questions -t evolution
+python main.py clean -o questions -t prediction
 python main.py clean -o questions -t optimization
 python main.py clean -o twin -t origin
-python main.py clean -o twin -t evolution
+python main.py clean -o twin -t prediction
 python main.py clean -o twin -t optimization
 # 清理全部拓扑的场景及下游产物，保留 ns-3 编译产物
 python main.py clean -o scenes

@@ -160,10 +160,10 @@ def ensure_question_outputs_absent(
 def _generator_for(category: str) -> QuestionCategoryGenerator:
     if category == "analysis":
         return AnalysisQuestionGenerator()
-    if category == "evolution":
+    if category == "prediction":
         raise ValueError(
-            "Evolution questions create paired scenes and Twins; "
-            "run them through 'python main.py questions -t evolution'"
+            "Prediction questions create paired scenes and Twins; "
+            "run them through 'python main.py questions -t prediction'"
         )
     if category == "optimization":
         return OptimizationQuestionGenerator()

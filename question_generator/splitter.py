@@ -31,7 +31,7 @@ QUESTION_TEMPLATE_FILE_NAMES = {
 }
 SOURCE_SCENE_GROUPS = {
     "analysis": "origin",
-    "evolution": "origin",
+    "prediction": "origin",
     "optimization": "opt",
 }
 
@@ -39,30 +39,30 @@ SOURCE_SCENE_GROUPS = {
 @dataclass(frozen=True)
 class DatasetSplitConfig:
     question_config: Path
-    train_output_root: Path
+    evolution_output_root: Path
     test_output_root: Path
     template_output_root: Path
     seed: int
-    train_ratio: float = 0.6
+    evolution_ratio: float = 0.6
 
 
 @dataclass(frozen=True)
 class TaskSplitResult:
     task_type: str
     source_questions: int
-    train_questions: int
+    evolution_questions: int
     test_questions: int
-    train_scenes: int
+    evolution_scenes: int
     test_scenes: int
     templates: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class DatasetSplitResult:
-    train_output_root: Path
+    evolution_output_root: Path
     test_output_root: Path
     template_output_root: Path
-    train_ratio: float
+    evolution_ratio: float
     tasks: tuple[TaskSplitResult, ...]
 
 
@@ -89,10 +89,10 @@ def load_dataset_split_config(
             path.parent,
             "question_config",
         ),
-        train_output_root=_resolve_config_path(
-            raw.get("train_output_root"),
+        evolution_output_root=_resolve_config_path(
+            raw.get("evolution_output_root"),
             path.parent,
-            "train_output_root",
+            "evolution_output_root",
         ),
         test_output_root=_resolve_config_path(
             raw.get("test_output_root"),
@@ -105,7 +105,7 @@ def load_dataset_split_config(
             "template_output_root",
         ),
         seed=seed,
-        train_ratio=_validate_ratio(raw.get("train_ratio", 0.6)),
+        evolution_ratio=_validate_ratio(raw.get("evolution_ratio", 0.6)),
     )
     _validate_output_roots(config)
     return config
@@ -114,31 +114,31 @@ def load_dataset_split_config(
 def split_generated_dataset(
     config_path: str | Path,
     *,
-    train_ratio: float | None = None,
+    evolution_ratio: float | None = None,
     scenes_root: str | Path | None = None,
 ) -> DatasetSplitResult:
     config = load_dataset_split_config(config_path)
-    effective_ratio = _validate_ratio(config.train_ratio if train_ratio is None else train_ratio)
+    effective_ratio = _validate_ratio(config.evolution_ratio if evolution_ratio is None else evolution_ratio)
     question_config = load_question_config(
         config.question_config, scenes_root=scenes_root
     )
     _validate_outputs_outside_sources(config, question_config)
     _ensure_output_roots_empty(config)
 
-    train_stage = _create_stage(config.train_output_root)
+    evolution_stage = _create_stage(config.evolution_output_root)
     test_stage = _create_stage(config.test_output_root)
     template_stage = _create_stage(config.template_output_root)
     try:
         task_results = _build_split(
             question_config,
-            train_stage,
+            evolution_stage,
             test_stage,
-            train_ratio=effective_ratio,
+            evolution_ratio=effective_ratio,
             seed=config.seed,
         )
         _copy_question_templates(question_config, template_stage)
-        _replace_output_root(train_stage, config.train_output_root)
-        train_stage = None
+        _replace_output_root(evolution_stage, config.evolution_output_root)
+        evolution_stage = None
         _replace_output_root(test_stage, config.test_output_root)
         test_stage = None
         _replace_output_root(
@@ -147,25 +147,25 @@ def split_generated_dataset(
         )
         template_stage = None
     finally:
-        for stage in (train_stage, test_stage, template_stage):
+        for stage in (evolution_stage, test_stage, template_stage):
             if stage is not None and stage.exists():
                 shutil.rmtree(stage)
 
     return DatasetSplitResult(
-        train_output_root=config.train_output_root,
+        evolution_output_root=config.evolution_output_root,
         test_output_root=config.test_output_root,
         template_output_root=config.template_output_root,
-        train_ratio=effective_ratio,
+        evolution_ratio=effective_ratio,
         tasks=task_results,
     )
 
 
 def _build_split(
     question_config: QuestionGeneratorConfig,
-    train_root: Path,
+    evolution_root: Path,
     test_root: Path,
     *,
-    train_ratio: float,
+    evolution_ratio: float,
     seed: int,
 ) -> tuple[TaskSplitResult, ...]:
     results: list[TaskSplitResult] = []
@@ -177,17 +177,17 @@ def _build_split(
             else []
         )
         templates = load_templates(question_config.categories[task_type].template_file, task_type)
-        train_records, test_records = split_scene_groups(
+        evolution_records, test_records = split_scene_groups(
             records,
-            train_ratio=train_ratio,
+            evolution_ratio=evolution_ratio,
             seed=seed + task_offset,
             enum_templates={t.template_id for t in templates if t.answer_type == "enum"},
             scene_id=lambda record: _runtime_scene_id(record, task_type=task_type),
         )
-        train_scenes = _write_task_dataset(
-            train_root,
+        evolution_scenes = _write_task_dataset(
+            evolution_root,
             task_type,
-            train_records,
+            evolution_records,
             question_config=question_config,
         )
         test_scenes = _write_task_dataset(
@@ -200,9 +200,9 @@ def _build_split(
             TaskSplitResult(
                 task_type=task_type,
                 source_questions=len(records),
-                train_questions=len(train_records),
+                evolution_questions=len(evolution_records),
                 test_questions=len(test_records),
-                train_scenes=train_scenes,
+                evolution_scenes=evolution_scenes,
                 test_scenes=test_scenes,
                 templates=tuple(
                     sorted(
@@ -338,13 +338,13 @@ def _runtime_scene_id(
     *,
     task_type: str,
 ) -> str:
-    if task_type == "evolution":
+    if task_type == "prediction":
         original_scene_id = str(
             record.get("original_scene_id") or ""
         ).strip()
         if not original_scene_id:
             raise ValueError(
-                "Evolution question is missing original_scene_id: "
+                "Prediction question is missing original_scene_id: "
                 f"{record.get('question_id')}"
             )
         return original_scene_id
@@ -393,13 +393,13 @@ def _validate_ratio(value: float) -> float:
         or not isinstance(value, (int, float))
         or not 0 < float(value) < 1
     ):
-        raise ValueError("train ratio must be a number in (0, 1).")
+        raise ValueError("evolution ratio must be a number in (0, 1).")
     return float(value)
 
 
 def _validate_output_roots(config: DatasetSplitConfig) -> None:
     output_roots = (
-        ("train_output_root", config.train_output_root),
+        ("evolution_output_root", config.evolution_output_root),
         ("test_output_root", config.test_output_root),
         ("template_output_root", config.template_output_root),
     )
@@ -422,7 +422,7 @@ def _validate_outputs_outside_sources(
 ) -> None:
     source_root = question_config.scenes_root
     for label, output_root in (
-        ("train_output_root", config.train_output_root),
+        ("evolution_output_root", config.evolution_output_root),
         ("test_output_root", config.test_output_root),
         ("template_output_root", config.template_output_root),
     ):
@@ -441,7 +441,7 @@ def _ensure_output_roots_empty(
     config: DatasetSplitConfig,
 ) -> None:
     for label, output_root in (
-        ("train_output_root", config.train_output_root),
+        ("evolution_output_root", config.evolution_output_root),
         ("test_output_root", config.test_output_root),
         ("template_output_root", config.template_output_root),
     ):
